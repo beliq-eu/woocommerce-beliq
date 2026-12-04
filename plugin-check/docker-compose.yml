@@ -50,6 +50,7 @@ services:
     volumes:
       - wp:/var/www/html
       - ./:/harness:ro
+      - ./wpcli.ini:/usr/local/etc/php/conf.d/zz-harness.ini:ro
     entrypoint: ["tail", "-f", "/dev/null"]
 
 volumes:
