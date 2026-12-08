@@ -6,14 +6,17 @@ namespace Beliq\WooCommerce\Invoice;
  * Decides the invoice number (BT-1), issue date (BT-2) and preceding invoice
  * (BG-3) of an order's next document.
  *
- * BT-2 is the day the document is made, EN 16931's "date when the Invoice was
- * issued". The first document carries the order number. Once a document left
- * the shop, which the plugin sees as its first download, a document made again
- * is a new invoice: the order can have changed since. It takes the next number,
+ * BT-2 is the day the document is made, the day the invoice is issued. The
+ * first document carries the order number. Once a document left the shop,
+ * which the plugin sees as its first download, a document made again is a new
+ * invoice: the order can have changed since, and Article 226(2) of Directive
+ * 2006/112/EC requires a number that identifies the invoice uniquely. EN 16931
+ * sets no form for that number. The plugin takes the next one,
  * `<order number>-<n>`, one more than the highest suffix issued for the order,
- * the order number counting as 1, and it names the invoice it replaces in BG-3,
- * EN 16931's use for a corrected preceding invoice. Nobody holds a document
- * that was never downloaded, so making it again keeps its number and its BG-3.
+ * the order number counting as 1, and the document names the invoice it
+ * replaces in BG-3, EN 16931's use for a corrected preceding invoice. Nobody
+ * holds a document that was never downloaded, so making it again keeps its
+ * number and its BG-3.
  */
 final class InvoiceNumbering
 {

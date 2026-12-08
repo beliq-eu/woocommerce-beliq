@@ -86,25 +86,34 @@ final class OrderActions
         if (!$this->lock->acquire($orderId)) {
             wp_die(esc_html__("Another request is working on this order's e-invoice. Try again in a minute.", 'beliq-e-invoicing'), '', ['response' => 409]);
         }
+        // The file is opened under the lock, so a regenerate that deletes it
+        // afterwards cannot take away the document this download recorded.
+        $file = false;
         try {
             $order->read_meta_data(true);
             $path = $this->store->resolvePath($order);
             if ($path !== null) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- WP_Filesystem has no streaming read; get_contents() would load the whole document into memory and then need escaping it cannot survive.
+                $file = fopen($path, 'rb');
+            }
+            if ($file !== false) {
                 $this->store->recordDownload($order);
             }
         } finally {
             $this->lock->release($orderId);
         }
-        if ($path === null) {
+        if ($file === false) {
             wp_die(esc_html__('No document is stored for this order.', 'beliq-e-invoicing'), '', ['response' => 404]);
         }
 
         nocache_headers();
         header('Content-Type: ' . $this->store->contentType($order));
         header('Content-Disposition: attachment; filename="' . sanitize_file_name($this->store->downloadName($order)) . '"');
-        header('Content-Length: ' . (string) filesize($path));
-        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- WP_Filesystem has no streaming read; get_contents() would load the whole document into memory and then need escaping it cannot survive.
-        readfile($path);
+        $stat = fstat($file);
+        if ($stat !== false) {
+            header('Content-Length: ' . (string) $stat['size']);
+        }
+        fpassthru($file);
         exit;
     }
 
