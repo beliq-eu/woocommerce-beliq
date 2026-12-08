@@ -5,8 +5,8 @@ namespace Beliq\WooCommerce\Invoice;
 /**
  * What an order's meta says about its beliq invoices: whether a document is
  * stored, whether its first download was recorded, and every number issued for
- * the order. A document made by 0.2.4 or earlier has neither a download record
- * nor an issued row.
+ * the order, oldest first. A document made by 0.2.4 or earlier has neither a
+ * download record nor an issued row.
  */
 final readonly class InvoiceHistory
 {

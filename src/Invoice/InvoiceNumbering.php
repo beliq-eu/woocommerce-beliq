@@ -13,8 +13,9 @@ namespace Beliq\WooCommerce\Invoice;
  * 2006/112/EC requires a number that identifies the invoice uniquely. EN 16931
  * sets no form for that number. The plugin takes the next one,
  * `<order number>-<n>`, one more than the highest suffix issued for the order,
- * the order number counting as 1, and the document names the invoice it
- * replaces in BG-3, EN 16931's use for a corrected preceding invoice. Nobody
+ * the order number counting as 1. The document names the invoice it replaces,
+ * the last one issued for the order, in BG-3, EN 16931's use for a corrected
+ * preceding invoice. Nobody
  * holds a document that was never downloaded, so making it again keeps its
  * number and its BG-3.
  */
@@ -22,46 +23,47 @@ final class InvoiceNumbering
 {
     public function issue(string $orderNumber, InvoiceHistory $history, string $day): InvoiceIssue
     {
-        $numbers = $this->bySuffix($orderNumber, $history);
-        if ($numbers === []) {
+        $issued = $this->inIssueOrder($orderNumber, $history);
+        if ($issued === []) {
             return new InvoiceIssue($orderNumber, $day, null, true);
         }
 
-        $highest = (int) array_key_last($numbers);
-        $latest = $numbers[$highest];
+        $latest = $issued[count($issued) - 1];
         if ($this->stayedInTheShop($history)) {
-            unset($numbers[$highest]);
-            $preceding = $numbers === [] ? null : $numbers[array_key_last($numbers)];
-
-            return new InvoiceIssue($latest->number, $day, $preceding, false);
+            return new InvoiceIssue($latest->number, $day, $issued[count($issued) - 2] ?? null, false);
         }
 
-        return new InvoiceIssue($orderNumber . '-' . ($highest + 1), $day, $latest, true);
+        return new InvoiceIssue($this->nextNumber($orderNumber, $issued), $day, $latest, true);
     }
 
     /**
-     * The order's issued numbers by suffix, lowest first. A stored document with
-     * no issued row was made by 0.2.4 or earlier and carried the order number.
-     * A number in neither of the order's forms, issued before the order was
-     * renumbered, is left out.
+     * The order's issued invoices, oldest first. The order number of a document
+     * made by 0.2.4 or earlier was never recorded: it comes first when a
+     * document is stored and no number is, and when the numbers recorded in the
+     * order's form start above the order number itself.
      *
-     * @return array<int, IssuedInvoice>
+     * @return list<IssuedInvoice>
      */
-    private function bySuffix(string $orderNumber, InvoiceHistory $history): array
+    private function inIssueOrder(string $orderNumber, InvoiceHistory $history): array
     {
-        $numbers = [];
-        foreach ($history->issued as $issued) {
-            $suffix = self::suffix($orderNumber, $issued->number);
-            if ($suffix !== null) {
-                $numbers[$suffix] = $issued;
-            }
-        }
-        if ($history->holdsDocument && !isset($numbers[1])) {
-            $numbers[1] = new IssuedInvoice($orderNumber, null);
-        }
-        ksort($numbers);
+        $suffixes = self::suffixes($orderNumber, $history->issued);
+        $unrecorded = $history->issued === [] ? $history->holdsDocument : $suffixes !== [] && min($suffixes) > 1;
 
-        return $numbers;
+        return $unrecorded ? [new IssuedInvoice($orderNumber, null), ...$history->issued] : $history->issued;
+    }
+
+    /**
+     * The order number while no invoice of the order carried it, as after the
+     * order was renumbered, otherwise one more than the highest suffix issued in
+     * its form.
+     *
+     * @param list<IssuedInvoice> $issued
+     */
+    private function nextNumber(string $orderNumber, array $issued): string
+    {
+        $suffixes = self::suffixes($orderNumber, $issued);
+
+        return $suffixes === [] ? $orderNumber : $orderNumber . '-' . (max($suffixes) + 1);
     }
 
     /** A document made by 0.2.4 or earlier has no download record and counts as downloaded. */
@@ -70,13 +72,22 @@ final class InvoiceNumbering
         return $history->holdsDocument && !$history->downloadRecorded && $history->issued !== [];
     }
 
-    /** The suffix of a number in one of the order's two forms, the order number counting as 1, matched without regard to case. */
-    private static function suffix(string $orderNumber, string $number): ?int
+    /**
+     * The suffixes of the numbers in one of the order's two forms, the order
+     * number counting as 1, matched without regard to case.
+     *
+     * @param list<IssuedInvoice> $issued
+     * @return list<int>
+     */
+    private static function suffixes(string $orderNumber, array $issued): array
     {
-        if (preg_match('/^' . preg_quote($orderNumber, '/') . '(?:-([1-9][0-9]*))?$/iuD', $number, $match) !== 1) {
-            return null;
+        $suffixes = [];
+        foreach ($issued as $invoice) {
+            if (preg_match('/^' . preg_quote($orderNumber, '/') . '(?:-([1-9][0-9]*))?$/iuD', $invoice->number, $match) === 1) {
+                $suffixes[] = isset($match[1]) ? (int) $match[1] : 1;
+            }
         }
 
-        return isset($match[1]) ? (int) $match[1] : 1;
+        return $suffixes;
     }
 }

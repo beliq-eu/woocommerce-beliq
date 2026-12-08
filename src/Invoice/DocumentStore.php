@@ -185,12 +185,18 @@ final class DocumentStore
         $order->add_meta_data(self::META_ISSUED, $row);
     }
 
-    /** @return list<\WC_Meta_Data> */
+    /**
+     * Oldest first: a new number adds a row, and a kept number updates its own.
+     *
+     * @return list<\WC_Meta_Data>
+     */
     private function issuedRows(WC_Order $order): array
     {
         $rows = $order->get_meta(self::META_ISSUED, false);
+        $rows = is_array($rows) ? array_values(array_filter($rows, static fn ($row): bool => $row instanceof \WC_Meta_Data)) : [];
+        usort($rows, static fn (\WC_Meta_Data $a, \WC_Meta_Data $b): int => (int) $a->id <=> (int) $b->id);
 
-        return is_array($rows) ? array_values(array_filter($rows, static fn ($row): bool => $row instanceof \WC_Meta_Data)) : [];
+        return $rows;
     }
 
     private static function issuedFrom(mixed $value): ?IssuedInvoice

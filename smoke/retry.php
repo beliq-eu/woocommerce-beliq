@@ -466,6 +466,38 @@ check(($invoice['number'] ?? null) === $number . '-3', 'BT-1 is the third number
 check(($invoice['precedingInvoiceReference'] ?? null) === ['id' => $number . '-2', 'issueDate' => $today], 'BG-3 names the second invoice');
 check(count(fresh($id)->get_meta('_beliq_invoice_issued', false)) === 3, 'three numbers are recorded for the order');
 
+WP_CLI::log('-- a document made by 0.2.4, which recorded no number and no download --');
+$old = b2b_order($product);
+$old->update_status('processing');
+$oldId = $old->get_id();
+$oldNumber = fresh($oldId)->get_order_number();
+$upgraded = fresh($oldId);
+$upgraded->delete_meta_data('_beliq_invoice_issued');
+$upgraded->delete_meta_data('_beliq_invoice_downloaded_at');
+$upgraded->save();
+admin_generate($oldId);
+$invoice = last_invoice();
+check(($invoice['number'] ?? null) === $oldNumber . '-2', 'it counts as downloaded: BT-1 is the next number');
+check(($invoice['precedingInvoiceReference'] ?? null) === ['id' => $oldNumber], 'BG-3 names it with no issue date');
+admin_generate($oldId);
+$invoice = last_invoice();
+check(($invoice['number'] ?? null) === $oldNumber . '-2' && ($invoice['precedingInvoiceReference'] ?? null) === ['id' => $oldNumber], 'made again before its download, -2 keeps its number and its BG-3');
+
+WP_CLI::log('-- an order renumbered after its first invoice was downloaded --');
+$renumbered = b2b_order($product);
+$renumbered->update_status('processing');
+$renumberedId = $renumbered->get_id();
+$renumberedNumber = fresh($renumberedId)->get_order_number();
+$row = fresh($renumberedId)->get_meta('_beliq_invoice_issued', false)[0];
+$earlier = fresh($renumberedId);
+$earlier->update_meta_data('_beliq_invoice_issued', (string) wp_json_encode(['number' => 'R-' . $renumberedNumber, 'issueDate' => $today]), (int) $row->id);
+$earlier->save();
+admin_download($renumberedId);
+admin_generate($renumberedId);
+$invoice = last_invoice();
+check(($invoice['number'] ?? null) === $renumberedNumber, 'BT-1 is the order number, which no invoice of the order carried');
+check(($invoice['precedingInvoiceReference'] ?? null) === ['id' => 'R-' . $renumberedNumber, 'issueDate' => $today], 'BG-3 names the invoice issued under the earlier number');
+
 WP_CLI::log('-- a regenerate while another process holds the order --');
 $calls = count(stub_generate_calls());
 $other = hold_order($id);

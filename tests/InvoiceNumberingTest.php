@@ -115,16 +115,54 @@ final class InvoiceNumberingTest extends TestCase
         self::assertSame('1001', $invoice['buyerReference']);
     }
 
-    public function testSuffixesMatchWithoutRegardToCaseAndANumberOfAnotherFormIsLeftOut(): void
+    public function testSuffixesMatchWithoutRegardToCaseAndANumberOfAnotherFormDoesNotCount(): void
     {
         $issue = (new InvoiceNumbering())->issue('A-7', new InvoiceHistory(
             holdsDocument: true,
             downloadRecorded: true,
-            issued: [new IssuedInvoice('a-7-4', '2026-12-02'), new IssuedInvoice('B-9-12', '2026-12-04'), new IssuedInvoice('A-70', '2026-12-04')],
+            issued: [new IssuedInvoice('A-70', '2026-11-30'), new IssuedInvoice('B-9-12', '2026-12-01'), new IssuedInvoice('a-7-4', '2026-12-02')],
         ), self::DAY);
 
         self::assertSame('A-7-5', $issue->number);
         self::assertSame('a-7-4', $issue->preceding?->number);
+    }
+
+    public function testTheInvoiceReplacedIsTheLastIssuedNotTheHighestSuffix(): void
+    {
+        $issue = (new InvoiceNumbering())->issue('1001', new InvoiceHistory(
+            holdsDocument: true,
+            downloadRecorded: true,
+            issued: [new IssuedInvoice('1001-2', '2026-12-01'), new IssuedInvoice('X-1001', '2026-12-03')],
+        ), self::DAY);
+
+        self::assertSame('1001-3', $issue->number);
+        self::assertSame('X-1001', $issue->preceding?->number);
+    }
+
+    public function testAfterTheOrderWasRenumberedTheNextNamesTheInvoiceItReallyReplaces(): void
+    {
+        $issue = (new InvoiceNumbering())->issue('2026-7', new InvoiceHistory(
+            holdsDocument: true,
+            downloadRecorded: true,
+            issued: [new IssuedInvoice('A-7', '2026-12-01')],
+        ), self::DAY);
+
+        self::assertSame('2026-7', $issue->number);
+        self::assertTrue($issue->newNumber);
+        self::assertSame('A-7', $issue->preceding?->number);
+        self::assertSame('2026-12-01', $issue->preceding?->issueDate);
+    }
+
+    public function testARenumberedOrdersDocumentMadeAgainBeforeADownloadKeepsItsNumber(): void
+    {
+        $issue = (new InvoiceNumbering())->issue('2026-7', new InvoiceHistory(
+            holdsDocument: true,
+            downloadRecorded: false,
+            issued: [new IssuedInvoice('A-7', '2026-12-01')],
+        ), self::DAY);
+
+        self::assertSame('A-7', $issue->number);
+        self::assertNull($issue->preceding);
     }
 
     public function testOnlyANewNumberReplacesAnInvoice(): void
