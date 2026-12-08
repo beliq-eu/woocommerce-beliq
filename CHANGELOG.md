@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.5 (2026-12-08)
 
 - A document made again after the stored one was downloaded is a new invoice. It carries the next number, `<order number>-2`, then `-3`, one more than the highest number issued for the order, and it names the invoice it replaces as the preceding invoice reference (BG-3): that invoice's number (BT-25), and its issue date (BT-26) where the plugin recorded one. An order note names the replaced invoice; the plugin does not cancel it. Up to 0.2.4 a regenerate sent the order number again, so a merchant who had sent the first document had two different invoices out under one number. A document made again before its first download keeps its number and sends no new BG-3, since nobody holds it. A document made by 0.2.4 or earlier recorded neither its download nor its issue date: it counts as downloaded, and the BG-3 that names it has no issue date. No standard sets the form `<order number>-<n>`; it extends the order-number series the first document uses.
 - The issue date (BT-2) is the day the document is made, in the site's time zone. Up to 0.2.4 it was the day the order was created, for every document of the order. A retry after the site's midnight sends a different date, so beliq does not count it as a repeat of the earlier request: if that one was charged and its answer lost, the retry is charged again.

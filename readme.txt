@@ -4,7 +4,7 @@ Tags: e-invoicing, xrechnung, zugferd, peppol, woocommerce
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 0.2.4
+Stable tag: 0.2.5
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -85,6 +85,12 @@ In a protected subdirectory of your WordPress uploads folder. It is served only 
 2. The beliq e-invoice box on the order screen (highlighted), showing the generation status and a capability-checked download.
 
 == Changelog ==
+
+= 0.2.5 =
+* A document made again after the stored one was downloaded is a new invoice: it carries the next number (order number -2, then -3), and names the invoice it replaces as the preceding invoice reference (BG-3). An order note names the replaced invoice; the plugin does not cancel it. A document made again before its first download keeps its number. A document made by 0.2.4 or earlier counts as downloaded.
+* The issue date (BT-2) is the day the document is made, in the site's time zone, instead of the day the order was created.
+* The download is named by the invoice number. The order number stays the payment reference.
+* A manual generate and a download hold the order's lock, as an automatic attempt does. A status change that finds the order busy makes its first automatic attempt about 5 minutes later.
 
 = 0.2.4 =
 * Each amount the plugin sends to beliq is written as its shortest decimal (19.99 as 19.99), whatever the host's serialize_precision. Up to 0.2.3, on a host with serialize_precision set to 17, 19.99 went into the request as 19.989999999999998.
