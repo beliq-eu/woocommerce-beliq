@@ -488,7 +488,7 @@ $renumbered = b2b_order($product);
 $renumbered->update_status('processing');
 $renumberedId = $renumbered->get_id();
 $renumberedNumber = fresh($renumberedId)->get_order_number();
-$row = fresh($renumberedId)->get_meta('_beliq_invoice_issued', false)[0];
+$row = array_values(fresh($renumberedId)->get_meta('_beliq_invoice_issued', false))[0];
 $earlier = fresh($renumberedId);
 $earlier->update_meta_data('_beliq_invoice_issued', (string) wp_json_encode(['number' => 'R-' . $renumberedNumber, 'issueDate' => $today]), (int) $row->id);
 $earlier->save();
