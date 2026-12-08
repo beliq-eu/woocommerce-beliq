@@ -4,7 +4,10 @@
  * `./run.sh retry`. The store calls a stub beliq API on the host (stub-router.php)
  * that answers from a script, so each case sets what beliq answers and then reads
  * what the store did: the order meta, the order notes, the Action Scheduler queue,
- * and the stub's own request log.
+ * and the stub's own request log with the generate bodies it received.
+ *
+ * The regenerate and lock cases go through the admin paths a merchant uses, as
+ * HTTP requests to the web container logged in as the admin.
  *
  * Time is not waited out: a case brings the next attempt forward (the order's
  * retry state and its queued action both say "due now") and then runs the queue,
@@ -49,7 +52,7 @@ function stub_script(array $responses): void
     }
 }
 
-/** @return list<array{n: int, path: string}> */
+/** @return list<array{n: int, path: string, body: mixed}> */
 function stub_generate_calls(): array
 {
     $res = wp_remote_get($GLOBALS['STUB'] . '/__stub/requests', ['timeout' => 5]);
@@ -128,14 +131,19 @@ function invoice_files(int $orderId): array
 
 function beliq_notes(int $orderId): array
 {
+    wp_cache_flush();
+
     return array_values(array_filter(
         array_map(static fn ($n) => $n->content, wc_get_order_notes(['order_id' => $orderId])),
         static fn (string $c): bool => str_starts_with($c, 'beliq e-invoice failed'),
     ));
 }
 
+/** The order as the database holds it, after another process changed it. */
 function fresh(int $orderId): WC_Order
 {
+    wp_cache_flush();
+
     return wc_get_order($orderId);
 }
 
@@ -185,6 +193,14 @@ $product->save();
 /** A B2B order, paid: moving it to processing fires the trigger in this process. */
 function paid_order(WC_Product $product): int
 {
+    $order = b2b_order($product);
+    $order->update_status('processing');
+
+    return $order->get_id();
+}
+
+function b2b_order(WC_Product $product): WC_Order
+{
     $order = wc_create_order();
     $order->set_billing_first_name('Max');
     $order->set_billing_last_name('Beispiel');
@@ -198,9 +214,8 @@ function paid_order(WC_Product $product): int
     $order->add_product($product, 1);
     $order->calculate_totals(true);
     $order->save();
-    $order->update_status('processing');
 
-    return $order->get_id();
+    return $order;
 }
 
 WP_CLI::log('== An outage at payment, then beliq answers ==');
@@ -285,6 +300,236 @@ proc_close($a);
 proc_close($b);
 check(count(stub_generate_calls()) === 2, 'one of the two called beliq');
 check(count(invoice_files($id)) === 1, 'one invoice is stored');
+
+WP_CLI::log('== a regenerate through the admin path ==');
+// Kiritimati is 14 hours ahead of UTC, so its day differs from UTC's for most
+// of the day, and BT-2 shows which zone it was taken in.
+update_option('timezone_string', 'Pacific/Kiritimati');
+add_filter('pre_wp_mail', '__return_false');
+$admin = get_user_by('login', 'admin');
+if (!$admin instanceof WP_User) {
+    WP_CLI::error('the smoke admin user is missing');
+}
+$expiration = time() + HOUR_IN_SECONDS;
+$token = WP_Session_Tokens::get_instance($admin->ID)->create($expiration);
+$GLOBALS['ADMIN_COOKIES'] = [
+    AUTH_COOKIE => wp_generate_auth_cookie($admin->ID, $expiration, 'auth', $token),
+    LOGGED_IN_COOKIE => wp_generate_auth_cookie($admin->ID, $expiration, 'logged_in', $token),
+];
+
+/**
+ * A request to the web container, logged in as the admin. The site URL
+ * (localhost:8091) does not resolve inside the containers.
+ *
+ * @return array{code: int, body: string, location: string}
+ */
+function admin_request(string $method, string $path, array $body = []): array
+{
+    $response = wp_remote_request('http://wordpress/wp-admin/' . $path, [
+        'method' => $method,
+        'cookies' => $GLOBALS['ADMIN_COOKIES'],
+        'body' => $body,
+        'redirection' => 0,
+        'timeout' => 60,
+    ]);
+    if (is_wp_error($response)) {
+        WP_CLI::error('admin request failed: ' . $response->get_error_message());
+    }
+
+    return [
+        'code' => (int) wp_remote_retrieve_response_code($response),
+        'body' => (string) wp_remote_retrieve_body($response),
+        'location' => (string) wp_remote_retrieve_header($response, 'location'),
+    ];
+}
+
+function order_page(int $orderId): string
+{
+    return admin_request('GET', 'admin.php?page=wc-orders&action=edit&id=' . $orderId)['body'];
+}
+
+/** "Regenerate" in the beliq box. */
+function admin_generate(int $orderId): int
+{
+    $form = strstr(order_page($orderId), 'value="beliq_generate_invoice"') ?: '';
+    preg_match('/name="_wpnonce" value="([^"]+)"/', $form, $nonce);
+
+    return admin_request('POST', 'admin-post.php', [
+        'action' => 'beliq_generate_invoice',
+        'order_id' => (string) $orderId,
+        '_wpnonce' => $nonce[1] ?? '',
+        '_wp_http_referer' => '/wp-admin/admin.php?page=wc-orders&action=edit&id=' . $orderId,
+    ])['code'];
+}
+
+/** "Download" in the beliq box. @return array{code: int, body: string} */
+function admin_download(int $orderId): array
+{
+    preg_match('/href="[^"]*\/wp-admin\/(admin-post\.php\?action=beliq_download_invoice[^"]*)"/', order_page($orderId), $link);
+    $response = admin_request('GET', html_entity_decode($link[1] ?? 'admin-post.php'));
+
+    return ['code' => $response['code'], 'body' => $response['body']];
+}
+
+/** @return array<string, mixed> the invoice of the last generate call */
+function last_invoice(): array
+{
+    $calls = stub_generate_calls();
+    $last = end($calls);
+
+    return is_array($last) && is_array($last['body']['invoice'] ?? null) ? $last['body']['invoice'] : [];
+}
+
+function replace_notes(int $orderId): array
+{
+    wp_cache_flush();
+
+    return array_values(array_filter(
+        array_map(static fn ($n) => $n->content, wc_get_order_notes(['order_id' => $orderId])),
+        static fn (string $c): bool => str_contains($c, ' replaces invoice '),
+    ));
+}
+
+/** Another process holding the order, as a second database connection. */
+function hold_order(int $orderId): wpdb
+{
+    global $wpdb;
+    $other = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+    $taken = $other->get_var($other->prepare('SELECT GET_LOCK(%s, 0)', $wpdb->prefix . 'beliq_invoice_' . $orderId));
+    if ($taken !== '1') {
+        WP_CLI::error('could not hold the order lock');
+    }
+
+    return $other;
+}
+
+function stored_bytes(int $orderId): string
+{
+    $files = invoice_files($orderId);
+
+    return count($files) === 1 ? (string) file_get_contents($files[0]) : '';
+}
+
+stub_script([INVOICE]);
+$order = b2b_order($product);
+$order->set_date_created(time() - 10 * DAY_IN_SECONDS);
+$order->save();
+$order->update_status('processing');
+$id = $order->get_id();
+$number = fresh($id)->get_order_number();
+$created = fresh($id)->get_date_created()->date('Y-m-d');
+$today = current_datetime()->format('Y-m-d');
+WP_CLI::log("   order $number, created $created, site day $today, UTC day " . gmdate('Y-m-d'));
+
+$invoice = last_invoice();
+check(count(stub_generate_calls()) === 1, 'the status change made the first document');
+check(($invoice['number'] ?? null) === $number, 'BT-1 is the order number');
+check(($invoice['issueDate'] ?? null) === $today && $today !== $created, "BT-2 is the site's day of the call, not the order's");
+check(!isset($invoice['precedingInvoiceReference']), 'no BG-3');
+
+WP_CLI::log('-- regenerated before a download --');
+check(admin_generate($id) === 302, '"Regenerate" redirects back');
+$invoice = last_invoice();
+check(count(stub_generate_calls()) === 2, 'the regenerate called beliq');
+check(($invoice['number'] ?? null) === $number, 'BT-1 keeps the order number');
+check(($invoice['issueDate'] ?? null) === $today, 'BT-2 is the day of the call');
+check(!isset($invoice['precedingInvoiceReference']), 'still no BG-3');
+check(replace_notes($id) === [], 'and no note of a replaced invoice');
+
+WP_CLI::log('-- downloaded, then regenerated --');
+$download = admin_download($id);
+check($download['code'] === 200 && $download['body'] === stored_bytes($id), 'the download serves the stored document');
+check(fresh($id)->get_meta('_beliq_invoice_downloaded_at') !== '', 'and records it');
+check(admin_generate($id) === 302, '"Regenerate" redirects back');
+$invoice = last_invoice();
+check(($invoice['number'] ?? null) === $number . '-2', 'BT-1 is the next number');
+check(($invoice['issueDate'] ?? null) === $today, 'BT-2 is the day of the call');
+check(($invoice['precedingInvoiceReference'] ?? null) === ['id' => $number, 'issueDate' => $today], 'BG-3 names the downloaded invoice with its day');
+check(($invoice['paymentMeans']['paymentReference'] ?? null) === $number, 'the payment reference stays the order number');
+check(fresh($id)->get_meta('_beliq_invoice_download_name') === 'invoice-' . $number . '-2.xml', 'the download is named by the new number');
+check(count(invoice_files($id)) === 1, 'the earlier document is overwritten');
+check(fresh($id)->get_meta('_beliq_invoice_downloaded_at') === '', 'the new document is not downloaded yet');
+check(count(replace_notes($id)) === 1 && str_contains(replace_notes($id)[0], "$number-2 replaces invoice $number, dated $today"), 'a note names the replaced invoice and its day');
+
+WP_CLI::log('-- regenerated again before its download --');
+admin_generate($id);
+$invoice = last_invoice();
+check(($invoice['number'] ?? null) === $number . '-2', 'BT-1 keeps the new number');
+check(($invoice['precedingInvoiceReference'] ?? null) === ['id' => $number, 'issueDate' => $today], 'and its BG-3');
+check(count(replace_notes($id)) === 1, 'with no second note');
+
+WP_CLI::log('-- downloaded, then regenerated a third time --');
+admin_download($id);
+admin_generate($id);
+$invoice = last_invoice();
+check(($invoice['number'] ?? null) === $number . '-3', 'BT-1 is the third number');
+check(($invoice['precedingInvoiceReference'] ?? null) === ['id' => $number . '-2', 'issueDate' => $today], 'BG-3 names the second invoice');
+check(count(fresh($id)->get_meta('_beliq_invoice_issued', false)) === 3, 'three numbers are recorded for the order');
+
+WP_CLI::log('-- a document made by 0.2.4, which recorded no number and no download --');
+$old = b2b_order($product);
+$old->update_status('processing');
+$oldId = $old->get_id();
+$oldNumber = fresh($oldId)->get_order_number();
+$upgraded = fresh($oldId);
+$upgraded->delete_meta_data('_beliq_invoice_issued');
+$upgraded->delete_meta_data('_beliq_invoice_downloaded_at');
+$upgraded->save();
+admin_generate($oldId);
+$invoice = last_invoice();
+check(($invoice['number'] ?? null) === $oldNumber . '-2', 'it counts as downloaded: BT-1 is the next number');
+check(($invoice['precedingInvoiceReference'] ?? null) === ['id' => $oldNumber], 'BG-3 names it with no issue date');
+admin_generate($oldId);
+$invoice = last_invoice();
+check(($invoice['number'] ?? null) === $oldNumber . '-2' && ($invoice['precedingInvoiceReference'] ?? null) === ['id' => $oldNumber], 'made again before its download, -2 keeps its number and its BG-3');
+
+WP_CLI::log('-- an order renumbered after its first invoice was downloaded --');
+$renumbered = b2b_order($product);
+$renumbered->update_status('processing');
+$renumberedId = $renumbered->get_id();
+$renumberedNumber = fresh($renumberedId)->get_order_number();
+$row = array_values(fresh($renumberedId)->get_meta('_beliq_invoice_issued', false))[0];
+$earlier = fresh($renumberedId);
+$earlier->update_meta_data('_beliq_invoice_issued', (string) wp_json_encode(['number' => 'R-' . $renumberedNumber, 'issueDate' => $today]), (int) $row->id);
+$earlier->save();
+admin_download($renumberedId);
+admin_generate($renumberedId);
+$invoice = last_invoice();
+check(($invoice['number'] ?? null) === $renumberedNumber, 'BT-1 is the order number, which no invoice of the order carried');
+check(($invoice['precedingInvoiceReference'] ?? null) === ['id' => 'R-' . $renumberedNumber, 'issueDate' => $today], 'BG-3 names the invoice issued under the earlier number');
+
+WP_CLI::log('-- a regenerate while another process holds the order --');
+$calls = count(stub_generate_calls());
+$other = hold_order($id);
+check(admin_generate($id) === 302, '"Regenerate" redirects back');
+check(count(stub_generate_calls()) === $calls, 'and calls nothing');
+check(str_contains(order_page($id), 'another request is working on this order'), 'the order screen says the order was busy');
+check(admin_download($id)['code'] === 409, 'a download is refused meanwhile');
+$other->close();
+check(admin_download($id)['code'] === 200, 'and served once the order is free');
+
+WP_CLI::log('== a status change during a manual generate ==');
+stub_script([INVOICE]);
+$order = b2b_order($product);
+$id = $order->get_id();
+$other = hold_order($id);
+$order->update_status('processing');
+check(stub_generate_calls() === [], 'the status change calls nothing while the order is busy');
+$first = as_get_scheduled_actions([
+    'hook' => ActionSchedulerRetries::FIRST_HOOK,
+    'args' => ['order_id' => $id],
+    'group' => ActionSchedulerRetries::GROUP,
+    'status' => ActionScheduler_Store::STATUS_PENDING,
+], 'ids');
+check(count($first) === 1, 'it queues its first attempt');
+$other->close();
+admin_generate($id);
+check(count(stub_generate_calls()) === 1 && count(invoice_files($id)) === 1, 'the manual generate stores the invoice');
+as_unschedule_all_actions(ActionSchedulerRetries::FIRST_HOOK, ['order_id' => $id], ActionSchedulerRetries::GROUP);
+as_schedule_single_action(time() - 1, ActionSchedulerRetries::FIRST_HOOK, ['order_id' => $id], ActionSchedulerRetries::GROUP);
+wp_process('action-scheduler run --hooks=' . ActionSchedulerRetries::FIRST_HOOK);
+check(count(stub_generate_calls()) === 1, 'the queued attempt finds the invoice and calls nothing');
+check(retry_state($id) === null && pending_actions($id) === [], 'and leaves nothing queued');
 
 WP_CLI::log('');
 WP_CLI::log(sprintf('%d passed, %d failed', $GLOBALS['SMOKE_PASSES'], count($GLOBALS['SMOKE_FAILURES'])));

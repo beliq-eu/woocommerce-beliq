@@ -6,7 +6,8 @@
 //   POST /__stub/script    body: a JSON list of {"status", "headers", "body", "sleep"};
 //                          resets the request log. Each request takes the next
 //                          entry and the last one repeats.
-//   GET  /__stub/requests  the requests since the last script, as a JSON list.
+//   GET  /__stub/requests  the requests since the last script, as a JSON list, each
+//                          with its JSON body decoded (null for any other body).
 // Every other path is answered from the script. BELIQ_STUB_DIR holds the state.
 // Start it with PHP_CLI_SERVER_WORKERS above 1, so a sleeping answer does not
 // hold the control endpoints.
@@ -49,6 +50,7 @@ file_put_contents($dir . '/requests.log', json_encode([
     'at' => microtime(true),
     'method' => $_SERVER['REQUEST_METHOD'],
     'path' => $_SERVER['REQUEST_URI'],
+    'body' => json_decode((string) file_get_contents('php://input'), true),
 ]) . "\n", FILE_APPEND);
 flock($lock, LOCK_UN);
 

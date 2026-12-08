@@ -19,6 +19,9 @@ msgstr ""
 msgid "Also used as the seller electronic address (BT-34). XRechnung requires it (BR-DE-7)."
 msgstr ""
 
+msgid "Another request is working on this order's e-invoice. Try again in a minute."
+msgstr ""
+
 msgid "Applies to the ZUGFeRD / Factur-X family. XRechnung and Peppol BIS pin their own profile."
 msgstr ""
 
@@ -125,6 +128,9 @@ msgstr ""
 
 #. translators: %s: timestamp of the next automatic attempt
 msgid "Next automatic attempt %s"
+msgstr ""
+
+msgid "No beliq e-invoice was generated: another request is working on this order's e-invoice. Try again in a minute."
 msgstr ""
 
 msgid "No beliq e-invoice was generated: this order is outside the configured scope."
@@ -240,6 +246,14 @@ msgid "ZUGFeRD / Factur-X (hybrid PDF)"
 msgstr ""
 
 msgid "beliq connection"
+msgstr ""
+
+#. translators: 1: the new invoice number, 2: the number of the invoice it replaces, 3: that invoice's issue date, YYYY-MM-DD
+msgid "beliq e-invoice %1$s replaces invoice %2$s, dated %3$s. The plugin does not cancel %2$s."
+msgstr ""
+
+#. translators: 1: the new invoice number, 2: the number of the invoice it replaces
+msgid "beliq e-invoice %1$s replaces invoice %2$s. The plugin does not cancel %2$s."
 msgstr ""
 
 #. translators: 1: the beliq error code or the connection failure, 2: date and time of the next attempt

@@ -43,6 +43,7 @@ services:
     volumes:
       - wp:/var/www/html
       - ..:/var/www/html/wp-content/plugins/woocommerce-beliq:ro
+      - ./php-memory.ini:/usr/local/etc/php/conf.d/zz-smoke-memory.ini:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:80/"]
       interval: 5s
@@ -68,6 +69,7 @@ services:
       - wp:/var/www/html
       - ..:/var/www/html/wp-content/plugins/woocommerce-beliq:ro
       - ./:/smoke:ro
+      - ./php-memory.ini:/usr/local/etc/php/conf.d/zz-smoke-memory.ini:ro
     entrypoint: ["tail", "-f", "/dev/null"]
 
 volumes:
