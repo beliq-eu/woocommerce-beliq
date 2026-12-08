@@ -225,6 +225,41 @@ final class InvoiceAttemptsTest extends TestCase
         self::assertSame([self::ORDER => self::T0 + 120 + RetrySchedule::ATTEMPT_LEASE_SECONDS], $this->retries->pending);
     }
 
+    public function testAStatusChangeDuringAManualGenerateMakesItsAttemptAfterTheLease(): void
+    {
+        // A manual generate holds the order when the status changes.
+        self::assertTrue($this->lock->acquire(self::ORDER));
+        $this->attempts()->first(self::ORDER);
+
+        self::assertSame([], $this->generation->calls);
+        self::assertSame([self::ORDER => self::T0 + RetrySchedule::ATTEMPT_LEASE_SECONDS], $this->retries->pendingFirst);
+
+        $this->lock->release(self::ORDER);
+        $this->now = self::T0 + RetrySchedule::ATTEMPT_LEASE_SECONDS;
+        $this->runThePutOffFirstAttempts();
+
+        self::assertSame([['orderId' => self::ORDER, 'at' => $this->now, 'laterAttempt' => false]], $this->generation->calls);
+        self::assertSame([], $this->recorder->events);
+    }
+
+    public function testAPutOffFirstAttemptThatFailsShowsItsFailureOnTheOrder(): void
+    {
+        $this->generation->script = [new BeliqApiException('invalid', 'INVALID_INVOICE', 422)];
+        self::assertTrue($this->lock->acquire(self::ORDER));
+        $this->attempts()->first(self::ORDER);
+        $this->lock->release(self::ORDER);
+
+        $this->now = self::T0 + RetrySchedule::ATTEMPT_LEASE_SECONDS;
+        $this->runThePutOffFirstAttempts();
+
+        self::assertSame([[
+            'orderId' => self::ORDER,
+            'description' => 'INVALID_INVOICE (HTTP 422)',
+            'at' => $this->now,
+            'nextAttemptAt' => null,
+        ]], $this->recorder->failures);
+    }
+
     public function testAReFiredTriggerWhileARetryIsPendingStartsNoSecondChain(): void
     {
         $this->generation->script = [new BeliqApiException('down', 'DATABASE_UNAVAILABLE', 503), true];
@@ -268,6 +303,13 @@ final class InvoiceAttemptsTest extends TestCase
             foreach ($this->retries->takeDue($this->now) as $orderId) {
                 $this->attempts()->later($orderId);
             }
+        }
+    }
+
+    private function runThePutOffFirstAttempts(): void
+    {
+        foreach ($this->retries->takeDueFirst($this->now) as $orderId) {
+            $this->attempts()->first($orderId);
         }
     }
 

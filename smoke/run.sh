@@ -80,6 +80,10 @@ fi
 
 echo "== Installing + activating WooCommerce =="
 WP plugin is-active woocommerce 2>/dev/null || WP plugin install woocommerce --activate
+# WooCommerce's activation sets this transient, and the next wp-cli command that
+# runs in the admin context (plugin activate does) meets the setup wizard's
+# redirect on admin_init: wp-cli exits 0 with no output, and nothing is activated.
+WP transient delete _wc_activation_redirect >/dev/null
 
 echo "== Enabling HPOS (custom order tables) =="
 WP option update woocommerce_feature_custom_order_tables_enabled yes >/dev/null
@@ -95,6 +99,7 @@ $DC exec -T wpcli rm -f "$DEBUG_LOG"
 
 echo "== Activating the beliq plugin =="
 WP plugin activate woocommerce-beliq
+WP plugin is-active woocommerce-beliq || { echo "FAIL: the beliq plugin is not active" >&2; exit 1; }
 
 echo "== Running the smoke ($SMOKE_FILE) on plugin tree $(git -C .. rev-parse --short HEAD)$(git -C .. diff --quiet HEAD -- || echo ' with uncommitted changes') =="
 set +e

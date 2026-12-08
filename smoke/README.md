@@ -65,10 +65,13 @@ take WordPress.org screenshots. Tear everything down with:
 
 Runs `retry.php`: the later invoice when beliq is unavailable at payment. A stub on the
 host (`stub-router.php`, PHP's built-in server on port 8092, `BELIQ_STUB_PORT` to move it)
-stands in for beliq and answers from a script each case sets. The cases: an outage at
-payment followed by success, run by the Action Scheduler CLI runner and by WP-Cron's
-page-load runner, and with no runner at all; a 422 that is not retried; a runner killed
-mid-call; and two runs at once for one order. Time is not waited out: a case makes the
+stands in for beliq and answers from a script each case sets, and logs each request with
+its JSON body. The cases: an outage at payment followed by success, run by the Action
+Scheduler CLI runner and by WP-Cron's page-load runner, and with no runner at all; a 422
+that is not retried; a runner killed mid-call; two runs at once for one order; regenerates
+through the admin path before and after a download, read from the generate bodies (BT-1,
+BT-2, BG-3); a regenerate and a download while another process holds the order; and a
+status change during a manual generate. Time is not waited out: a case makes the
 next attempt due now and runs the queue. The schedule's real times are covered by the
 unit tests.
 

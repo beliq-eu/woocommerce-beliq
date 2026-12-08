@@ -21,7 +21,8 @@ use Beliq\Core\Retry\RetrySchedule;
 /**
  * Wires the plugin's runtime once WooCommerce is loaded: registers the settings
  * integration, the order-status trigger that generates on the configured status,
- * the Action Scheduler hook that runs a later attempt, and the admin surfaces
+ * the Action Scheduler hooks that run a later attempt and a first attempt put
+ * off while the order was busy, and the admin surfaces
  * (metabox, download, and manual regenerate). Everything
  * here is plain hook registration; the work lives in the collaborators.
  */
@@ -43,11 +44,12 @@ final class Plugin
         $configProvider = new WooPluginConfigProvider();
         $store = new DocumentStore();
         $generator = new InvoiceGenerator($store);
+        $lock = new MysqlOrderLock();
 
         $attempts = new InvoiceAttempts(
             new OrderMetaRetryStore(),
             new ActionSchedulerRetries(),
-            new MysqlOrderLock(),
+            $lock,
             new WcInvoiceGeneration(
                 $configProvider,
                 $generator,
@@ -63,7 +65,8 @@ final class Plugin
         add_filter('woocommerce_integrations', [$this, 'registerIntegration']);
         (new OrderStatusTrigger($configProvider, $store, $attempts))->register();
         add_action(ActionSchedulerRetries::HOOK, [$attempts, 'later']);
-        (new OrderActions($configProvider, $generator, $store))->register();
+        add_action(ActionSchedulerRetries::FIRST_HOOK, [$attempts, 'first']);
+        (new OrderActions($configProvider, $generator, $store, $lock))->register();
         (new OrderMetabox($store))->register();
     }
 

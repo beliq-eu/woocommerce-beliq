@@ -5,6 +5,7 @@ namespace Beliq\WooCommerce\Admin;
 use Beliq\WooCommerce\Config\WooPluginConfigProvider;
 use Beliq\WooCommerce\Invoice\DocumentStore;
 use Beliq\WooCommerce\Invoice\InvoiceGenerator;
+use Beliq\WooCommerce\Retry\OrderLock;
 use Throwable;
 use WC_Order;
 
@@ -14,6 +15,11 @@ use WC_Order;
  * WooCommerce "Order actions" dropdown entry. Every request is nonce-checked and
  * gated on the shop-order edit capability. Manual generation forces a rebuild
  * (overwriting an existing document); its outcome is surfaced as an admin notice.
+ *
+ * A generate and a download hold the order's lock, as an automatic attempt
+ * does, so a number is picked and stored, or a download recorded, by one
+ * process at a time. A request that finds the order busy does nothing and says
+ * so.
  */
 final class OrderActions
 {
@@ -27,6 +33,7 @@ final class OrderActions
         private readonly WooPluginConfigProvider $configProvider,
         private readonly InvoiceGenerator $generator,
         private readonly DocumentStore $store,
+        private readonly OrderLock $lock,
     ) {
     }
 
@@ -53,14 +60,13 @@ final class OrderActions
     /**
      * The native WooCommerce order-action dropdown. WooCommerce verifies its own
      * nonce and capability before dispatching, and redirects with its own notice,
-     * so this only does the work and logs a failure.
+     * so this only does the work, logs a failure, and says when the order was
+     * busy.
      */
     public function handleOrderAction(WC_Order $order): void
     {
-        try {
-            $this->generator->generate($order, $this->configProvider->get(), force: true);
-        } catch (Throwable $exception) {
-            $this->log($exception, $order->get_id());
+        if ($this->generateHoldingTheLock($order->get_id()) === 'busy') {
+            $this->setNotice('busy');
         }
     }
 
@@ -77,7 +83,18 @@ final class OrderActions
             wp_die(esc_html__('Order not found.', 'beliq-e-invoicing'), '', ['response' => 404]);
         }
 
-        $path = $this->store->resolvePath($order);
+        if (!$this->lock->acquire($orderId)) {
+            wp_die(esc_html__("Another request is working on this order's e-invoice. Try again in a minute.", 'beliq-e-invoicing'), '', ['response' => 409]);
+        }
+        try {
+            $order->read_meta_data(true);
+            $path = $this->store->resolvePath($order);
+            if ($path !== null) {
+                $this->store->recordDownload($order);
+            }
+        } finally {
+            $this->lock->release($orderId);
+        }
         if ($path === null) {
             wp_die(esc_html__('No document is stored for this order.', 'beliq-e-invoicing'), '', ['response' => 404]);
         }
@@ -99,23 +116,11 @@ final class OrderActions
         }
 
         $orderId = isset($_POST['order_id']) ? absint(wp_unslash($_POST['order_id'])) : 0;
-        $order = $orderId > 0 ? wc_get_order($orderId) : false;
-        if (!$order instanceof WC_Order) {
+        if ($orderId === 0 || !wc_get_order($orderId) instanceof WC_Order) {
             wp_die(esc_html__('Order not found.', 'beliq-e-invoicing'), '', ['response' => 404]);
         }
 
-        $notice = 'success';
-        try {
-            $result = $this->generator->generate($order, $this->configProvider->get(), force: true);
-            if ($result === null) {
-                $notice = 'skipped';
-            }
-        } catch (Throwable $exception) {
-            $this->log($exception, $orderId);
-            $notice = 'error';
-        }
-
-        set_transient(self::NOTICE_TRANSIENT_PREFIX . get_current_user_id(), $notice, 60);
+        $this->setNotice($this->generateHoldingTheLock($orderId));
 
         $referer = wp_get_referer();
         wp_safe_redirect($referer !== false ? $referer : admin_url('admin.php?page=wc-orders'));
@@ -134,6 +139,7 @@ final class OrderActions
         [$class, $message] = match ($notice) {
             'success' => ['notice-success', __('beliq e-invoice generated.', 'beliq-e-invoicing')],
             'skipped' => ['notice-warning', __('No beliq e-invoice was generated: this order is outside the configured scope.', 'beliq-e-invoicing')],
+            'busy' => ['notice-warning', __("No beliq e-invoice was generated: another request is working on this order's e-invoice. Try again in a minute.", 'beliq-e-invoicing')],
             default => ['notice-error', __('beliq e-invoice generation failed. See WooCommerce > Status > Logs (source: beliq).', 'beliq-e-invoicing')],
         };
 
@@ -142,6 +148,38 @@ final class OrderActions
             esc_attr($class),
             esc_html($message),
         );
+    }
+
+    /**
+     * The order is loaded again once the lock is held, so the generate sees
+     * every number another process issued before it.
+     *
+     * @return 'success'|'skipped'|'busy'|'error'
+     */
+    private function generateHoldingTheLock(int $orderId): string
+    {
+        if (!$this->lock->acquire($orderId)) {
+            return 'busy';
+        }
+        try {
+            $order = wc_get_order($orderId);
+            if (!$order instanceof WC_Order) {
+                return 'error';
+            }
+
+            return $this->generator->generate($order, $this->configProvider->get(), force: true) === null ? 'skipped' : 'success';
+        } catch (Throwable $exception) {
+            $this->log($exception, $orderId);
+
+            return 'error';
+        } finally {
+            $this->lock->release($orderId);
+        }
+    }
+
+    private function setNotice(string $notice): void
+    {
+        set_transient(self::NOTICE_TRANSIENT_PREFIX . get_current_user_id(), $notice, 60);
     }
 
     private function log(Throwable $exception, int $orderId): void

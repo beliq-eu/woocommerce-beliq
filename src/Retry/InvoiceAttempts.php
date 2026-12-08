@@ -36,7 +36,14 @@ final class InvoiceAttempts
 
     public function first(int $orderId): void
     {
+        // Another process holds the order: a manual generate, a download, or an
+        // attempt of its own. The first attempt runs after that process's lease
+        // instead, so a status change during a manual generate is not lost: it
+        // then finds the stored document and stops, or makes its attempt and
+        // shows a failure on the order.
         if (!$this->lock->acquire($orderId)) {
+            $this->scheduler->scheduleFirstAt($orderId, ($this->now)() + RetrySchedule::ATTEMPT_LEASE_SECONDS);
+
             return;
         }
         try {

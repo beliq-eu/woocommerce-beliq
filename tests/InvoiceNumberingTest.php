@@ -61,6 +61,84 @@ final class InvoiceNumberingTest extends TestCase
         self::assertArrayNotHasKey('precedingInvoiceReference', $invoice);
     }
 
+    public function testTheFirstDocumentCarriesTheOrderNumberAndTheDayItIsMade(): void
+    {
+        $invoice = $this->invoice(new InvoiceHistory(holdsDocument: false, downloadRecorded: false, issued: []));
+
+        self::assertSame('1001', $invoice['number']);
+        self::assertSame(self::DAY, $invoice['issueDate']);
+        self::assertArrayNotHasKey('precedingInvoiceReference', $invoice);
+    }
+
+    public function testAfterADownloadTheNextNamesTheFirstWithTheDayItCarried(): void
+    {
+        $invoice = $this->invoice(new InvoiceHistory(
+            holdsDocument: true,
+            downloadRecorded: true,
+            issued: [new IssuedInvoice('1001', '2026-12-01')],
+        ));
+
+        self::assertSame('1001-2', $invoice['number']);
+        self::assertSame(['id' => '1001', 'issueDate' => '2026-12-01'], $invoice['precedingInvoiceReference'] ?? null);
+    }
+
+    public function testALaterDocumentMadeAgainBeforeADownloadKeepsItsNumberAndTheInvoiceItReplaces(): void
+    {
+        $issued = [new IssuedInvoice('1001', '2026-12-01'), new IssuedInvoice('1001-2', '2026-12-03'), new IssuedInvoice('1001-3', '2026-12-05')];
+
+        $invoice = $this->invoice(new InvoiceHistory(holdsDocument: true, downloadRecorded: false, issued: $issued));
+
+        self::assertSame('1001-3', $invoice['number']);
+        self::assertSame(self::DAY, $invoice['issueDate']);
+        self::assertSame(['id' => '1001-2', 'issueDate' => '2026-12-03'], $invoice['precedingInvoiceReference'] ?? null);
+    }
+
+    public function testASecondDocumentAfterOneFrom024KeepsNamingItBeforeItsOwnDownload(): void
+    {
+        $invoice = $this->invoice(new InvoiceHistory(
+            holdsDocument: true,
+            downloadRecorded: false,
+            issued: [new IssuedInvoice('1001-2', '2026-12-03')],
+        ));
+
+        self::assertSame('1001-2', $invoice['number']);
+        self::assertSame(['id' => '1001'], $invoice['precedingInvoiceReference'] ?? null);
+    }
+
+    public function testTheOrderNumberStaysThePaymentReferenceAndTheBuyerReference(): void
+    {
+        $invoice = $this->invoice(new InvoiceHistory(holdsDocument: true, downloadRecorded: false, issued: []));
+
+        self::assertSame('1001-2', $invoice['number']);
+        self::assertIsArray($invoice['paymentMeans']);
+        self::assertSame('1001', $invoice['paymentMeans']['paymentReference']);
+        self::assertSame('1001', $invoice['buyerReference']);
+    }
+
+    public function testSuffixesMatchWithoutRegardToCaseAndANumberOfAnotherFormIsLeftOut(): void
+    {
+        $issue = (new InvoiceNumbering())->issue('A-7', new InvoiceHistory(
+            holdsDocument: true,
+            downloadRecorded: true,
+            issued: [new IssuedInvoice('a-7-4', '2026-12-02'), new IssuedInvoice('B-9-12', '2026-12-04'), new IssuedInvoice('A-70', '2026-12-04')],
+        ), self::DAY);
+
+        self::assertSame('A-7-5', $issue->number);
+        self::assertSame('a-7-4', $issue->preceding?->number);
+    }
+
+    public function testOnlyANewNumberReplacesAnInvoice(): void
+    {
+        $numbering = new InvoiceNumbering();
+        $issued = [new IssuedInvoice('1001', '2026-12-01')];
+
+        $kept = $numbering->issue('1001', new InvoiceHistory(true, false, $issued), self::DAY);
+        $new = $numbering->issue('1001', new InvoiceHistory(true, true, $issued), self::DAY);
+
+        self::assertNull($kept->replaces());
+        self::assertSame('1001', $new->replaces()?->number);
+    }
+
     /** @return array<string, mixed> */
     private function invoice(InvoiceHistory $history): array
     {

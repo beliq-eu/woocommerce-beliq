@@ -71,6 +71,10 @@ The order's status change goes through as always. The plugin notes the failure o
 
 Action Scheduler runs from WP-Cron, which runs when the site gets a visit. On a quiet shop a later attempt can run late. A real cron job that calls wp-cron.php, or `wp action-scheduler run`, every minute keeps it on time.
 
+= What happens when I regenerate an invoice? =
+
+Regenerating a document that was never downloaded keeps its invoice number. After the first download, a regenerate makes a new invoice with the next number (`<order>-2`, `-3`), dated the day it is made and referencing the invoice it replaces, which you still cancel yourself. An order note names the replaced invoice. A document made by version 0.2.4 or earlier counts as downloaded.
+
 = Where is the document stored? =
 
 In a protected subdirectory of your WordPress uploads folder. It is served only through a capability-checked download on the order screen, never linked publicly.

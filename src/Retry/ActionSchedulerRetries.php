@@ -10,6 +10,7 @@ namespace Beliq\WooCommerce\Retry;
 final class ActionSchedulerRetries implements RetryScheduler
 {
     public const HOOK = 'beliq_retry_invoice';
+    public const FIRST_HOOK = 'beliq_first_invoice';
     public const GROUP = 'beliq';
 
     public function scheduleAt(int $orderId, int $at): void
@@ -21,6 +22,12 @@ final class ActionSchedulerRetries implements RetryScheduler
     public function unschedule(int $orderId): void
     {
         as_unschedule_all_actions(self::HOOK, self::args($orderId), self::GROUP);
+    }
+
+    public function scheduleFirstAt(int $orderId, int $at): void
+    {
+        as_unschedule_all_actions(self::FIRST_HOOK, self::args($orderId), self::GROUP);
+        as_schedule_single_action($at, self::FIRST_HOOK, self::args($orderId), self::GROUP);
     }
 
     /** @return array{order_id: int} */

@@ -37,7 +37,7 @@ The Composer copy and the directory copy sit in different folders, so WordPress 
 - `OrderStatusTrigger` fires on `woocommerce_order_status_changed`; when the order reaches the configured status it hands the order to `InvoiceAttempts`, and it never lets a failure break the transition (errors go to the WooCommerce log, source `beliq`).
 - `InvoiceAttempts` (`src/Retry/`) makes the first attempt in the status change and, when beliq cannot be reached or is unavailable, the later ones from an Action Scheduler action (hook `beliq_retry_invoice`, group `beliq`). See "When beliq is unavailable" below.
 - `WcOrderData` / `WcLineData` wrap a `WC_Order` behind the `OrderData` / `LineData` seam (line net from `get_total()`, rate from `WC_Tax`, buyer VAT and reference from the configured meta keys), so `WooOrderAdapter` maps against plain data.
-- `InvoiceGenerator` maps the order, applies the business-only gate, calls beliq, and hands the bytes to `DocumentStore`, which writes them to a protected uploads subdirectory and records the location in order meta.
+- `InvoiceGenerator` maps the order, applies the business-only gate, has `InvoiceNumbering` pick the invoice number, issue date and preceding invoice, calls beliq, and hands the bytes to `DocumentStore`, which writes them to a protected uploads subdirectory and records the location and the number in order meta. See "Invoice numbers and dates" below.
 - `OrderMetabox` shows the status and a download button; `OrderActions` serves the capability-checked download and a manual (re)generate, and adds the native WooCommerce order-action entry.
 
 ## When beliq is unavailable
@@ -51,9 +51,26 @@ When an automatic invoice's first attempt fails, the failure goes on the order, 
 - A slot that passed while beliq asked for a longer wait, or while no runner ran, is skipped rather than run straight after. A `Retry-After` that would push an attempt past the 60-minute slot ends the retries.
 - Nothing else is retried: a 429 `QUOTA_EXCEEDED` or `DOCUMENT_CEILING_REACHED` lasts until the billing window turns or the account raises its cap or its plan, a 4xx would send the same order data to the same answer, and a TLS failure or a malformed base URL is not fixed by waiting.
 
-Each failure goes on the order, as an order note and in the beliq box, with the next attempt's time or "No further automatic attempt". A stored invoice clears it. Each automatic attempt holds a database lock (`GET_LOCK`) for its order and queues the next attempt before it calls beliq, so a process killed mid-call leaves the next attempt in place and two automatic attempts never run for one order at once. A manual "Generate now" does not take the lock. A database without `GET_LOCK` runs the attempts without it. The slots and timeouts are beliq's choice, sized from its own outages; no standard sets them.
+Each failure goes on the order, as an order note and in the beliq box, with the next attempt's time or "No further automatic attempt". A stored invoice clears it. Each automatic attempt holds a database lock (`GET_LOCK`) for its order and queues the next attempt before it calls beliq, so a process killed mid-call leaves the next attempt in place and two automatic attempts never run for one order at once. A manual generate and a download take the same lock (see "Invoice numbers and dates"). A database without `GET_LOCK` runs the attempts without it. The slots and timeouts are beliq's choice, sized from its own outages; no standard sets them.
 
 Action Scheduler runs from WP-Cron, which runs on page loads, so on a quiet shop an attempt can run late. A system cron that calls `wp-cron.php` or `wp action-scheduler run` every minute keeps it on time. A runner killed mid-call leaves its Action Scheduler claim open, and Action Scheduler starts no new batch until it releases that claim (after 5 minutes by default).
+
+## Invoice numbers and dates
+
+An order's first document carries the order number as its invoice number (BT-1). Its issue date (BT-2) is the day the document is made, in the site's time zone (WordPress's `current_datetime()`), which EN 16931 defines as the date the invoice was issued. A retry after the site's midnight sends a different date, so beliq does not count it as a repeat of the earlier request (see "When beliq is unavailable").
+
+Making a document again ("Regenerate" in the beliq box, or "Generate beliq e-invoice" in WooCommerce's order actions) depends on whether the stored document was downloaded, which is the one way it leaves the shop:
+
+- Before its first download, nobody holds the document. The new one keeps its number and takes the day it is made.
+- After its first download, the order can have changed since, so the new document is a new invoice. It takes the next number, `<order number>-<n>`, one more than the highest suffix issued for the order, the order number counting as 1 and suffixes matched without regard to case. It names the invoice it replaces in the preceding invoice reference (BG-3), which EN 16931 uses for a corrected preceding invoice: that invoice's number (BT-25), and its issue date (BT-26) where the plugin recorded one. An order note names the replaced invoice. The plugin does not cancel it; that stays with you.
+
+The new document overwrites the stored one, and the download is named by the invoice number (`invoice-1001-2.xml`). The order number stays the payment reference (BT-83) and the buyer reference fallback (BT-10). The invoice type (BT-3) stays 380, a commercial invoice.
+
+No standard sets the form `<order number>-<n>`. It extends the order-number series the first document uses; whether that series meets your invoice-numbering obligations is yours to judge. With WooCommerce's own order numbers, which are the order IDs, `<order>-<n>` cannot be another order's number. A plugin that changes order numbers through the `woocommerce_order_number` filter could give another order a number of that form; the plugin does not compare numbers across orders.
+
+The order meta keeps one `_beliq_invoice_issued` row per number issued for the order, with the issue date its document carried, and the time of the stored document's first download as `_beliq_invoice_downloaded_at`. The rows stay when a later document overwrites the earlier one. A document made by 0.2.4 or earlier recorded neither: it counts as downloaded, and a BG-3 that names it has no issue date.
+
+A manual generate and a download hold the order's database lock, as an automatic attempt does, so a number is picked and stored, or a download recorded, by one request at a time. The order's meta is read again once the lock is held. A request that finds the order busy does nothing and says so. A status change that finds the order busy makes its first automatic attempt about 5 minutes later, from an Action Scheduler action (hook `beliq_first_invoice`, group `beliq`): it finds the stored invoice and stops, or makes its attempt and shows a failure on the order.
 
 ## Development
 
