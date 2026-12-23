@@ -70,4 +70,7 @@ interface OrderData
 
     /** What the store charged for the order in all. */
     public function getOrderTotal(): float;
+
+    /** The decimals the store rounds its prices and taxes to. */
+    public function getPriceDecimals(): int;
 }

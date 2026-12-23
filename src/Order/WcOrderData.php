@@ -190,6 +190,11 @@ final class WcOrderData implements OrderData
         return (float) $this->order->get_total();
     }
 
+    public function getPriceDecimals(): int
+    {
+        return wc_get_price_decimals();
+    }
+
     /**
      * For the line_item, shipping and fee types, get_items() returns
      * WC_Order_Item_Product, WC_Order_Item_Shipping and WC_Order_Item_Fee unless a

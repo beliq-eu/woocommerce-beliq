@@ -40,6 +40,7 @@ final readonly class StubOrderData implements OrderData
         private ?string $buyerReferenceRaw = null,
         private array $rateTaxes = [],
         private float $orderTotal = 0.0,
+        private int $priceDecimals = 2,
     ) {
     }
 
@@ -126,6 +127,11 @@ final readonly class StubOrderData implements OrderData
     public function getOrderTotal(): float
     {
         return $this->orderTotal;
+    }
+
+    public function getPriceDecimals(): int
+    {
+        return $this->priceDecimals;
     }
 
     public function getProductLines(): iterable

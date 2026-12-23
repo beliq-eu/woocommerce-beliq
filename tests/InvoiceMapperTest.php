@@ -119,6 +119,38 @@ final class InvoiceMapperTest extends TestCase
         self::assertSame($rounding, $invoice['roundingAmount']);
     }
 
+    /**
+     * One line and one rate: each is at most half a cent off, so a rounding
+     * amount of a cent is the most rounding makes.
+     */
+    public function testAGapOfOneCentPerTwoRoundedFiguresIsARounding(): void
+    {
+        $order = $this->order([new SourceLine('A', 1.0, 69.4, 19.0)], [new RateTax(19.0, 13.19)], 82.6);
+
+        self::assertSame(0.01, $this->mapper->toGenerateBody($order, 'zugferd')['invoice']['roundingAmount']);
+    }
+
+    /** An order edited and saved without "Recalculate" keeps its old total. */
+    public function testAGapLargerThanRoundingMakesIsRefused(): void
+    {
+        $order = $this->order([new SourceLine('A', 2.0, 200.0, 19.0)], [new RateTax(19.0, 38.0)], 119.0);
+
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('Order INV-2026-001 totals 119, and its lines and VAT add up to 238. The difference, -119, is more than rounding makes (at most 0.01 for this order)');
+
+        $this->mapper->toGenerateBody($order, 'zugferd');
+    }
+
+    public function testTwoCentsOnOneLineAndOneRateIsRefused(): void
+    {
+        $order = $this->order([new SourceLine('A', 1.0, 69.4, 19.0)], [new RateTax(19.0, 13.18)], 82.6);
+
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('The difference, 0.02, is more than rounding makes (at most 0.01 for this order)');
+
+        $this->mapper->toGenerateBody($order, 'zugferd');
+    }
+
     public function testAFigureIsSentAtThePrecisionTheShopHoldsIt(): void
     {
         // A shop set to 3 decimals: the plugin rounds nothing, and the engine
@@ -258,6 +290,7 @@ final class InvoiceMapperTest extends TestCase
             lines: $lines,
             rateTaxes: $rateTaxes ?? [new RateTax(19.0, 19.0)],
             orderTotal: $orderTotal ?? 119.0,
+            priceDecimals: 2,
             dueDate: $overrides['dueDate'] ?? null,
             paymentMeans: $overrides['paymentMeans'] ?? null,
             paymentTerms: $overrides['paymentTerms'] ?? null,

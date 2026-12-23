@@ -40,6 +40,7 @@ final class WooOrderAdapterTest extends TestCase
             buyerVatId: 'DE123456789',
             rateTaxes: [new RateTax(19.0, 38.0)],
             orderTotal: 238.0,
+            priceDecimals: 2,
         );
 
         $source = $this->adapter->toSourceOrder($order, $this->config());

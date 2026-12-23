@@ -46,7 +46,7 @@ Every amount on the invoice is one the order holds:
 
 - Each line's price is its net for the whole quantity, as WooCommerce rounds it under the store's decimals (`WC_Order::get_line_total()`), with the quantity as the price base quantity (BT-149). WooCommerce stores no unit price, so the plugin divides none out. A coupon is already in each line's net.
 - Each line's VAT rate is the one the order's own tax item records, so it stays right after the rate is changed or deleted in the tax settings.
-- The VAT at each rate is the order's stored tax. The totals are exact sums of the lines and the VAT. Where the order's total differs from them, the difference is the rounding amount (BT-114).
+- The VAT at each rate is the order's stored tax. The totals are exact sums of the lines and the VAT. Where the order's total differs from them by a rounding, the difference is the rounding amount (BT-114).
 - The buyer reference (BT-10) is the value in the order meta key you name, and nothing else.
 
 The plugin rounds nothing and computes no tax. An order it cannot state this way gets no invoice, and the order note and the beliq box say why:
@@ -56,6 +56,7 @@ The plugin rounds nothing and computes no tax. An order it cannot state this way
 - a line below zero, such as a fee booked as a discount (an invoice line cannot have a negative price);
 - a line taxed at more than one rate, or under a tax rate the order holds no tax item for;
 - more than one VAT rate while WooCommerce's "Rounding: Round tax at subtotal level, instead of rounding per line" is on, because WooCommerce then holds no rounded tax per rate.
+- a total that differs from the lines and the VAT by more than rounding makes, which is half a cent (at 2 decimals) for each line and each VAT rate: a total not recalculated after the order was edited, for one.
 
 beliq itself refuses an amount with more than two decimals (a store set to 3 decimals), and a rounding amount on the Basic WL profile, which has no field for one. The business-only setting is applied first, so a consumer order it skips is never refused.
 

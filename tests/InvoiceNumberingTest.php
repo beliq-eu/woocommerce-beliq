@@ -190,6 +190,7 @@ final class InvoiceNumberingTest extends TestCase
             buyerReferenceRaw: '04011000-12345-67',
             rateTaxes: [new RateTax(19.0, 19.0)],
             orderTotal: 119.0,
+            priceDecimals: 2,
         );
         $config = $this->config();
         $source = (new WooOrderAdapter())->toSourceOrder($order, $config);

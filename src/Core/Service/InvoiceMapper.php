@@ -18,7 +18,8 @@ use Beliq\Core\Invoice\SourceOrder;
  * BR-CO-14, BR-CO-15). Where the shop's order total differs from that gross,
  * because the shop rounded its tax over the order and not per line, the
  * difference is the rounding amount (BT-114), which EN 16931 adds to the gross
- * to make the amount due (BR-CO-16).
+ * to make the amount due (BR-CO-16). A difference larger than rounding makes is
+ * no rounding, and the order is refused.
  */
 final class InvoiceMapper
 {
@@ -63,6 +64,7 @@ final class InvoiceMapper
         $totalTax = Decimal::sum(...array_column($taxSummary, 'taxAmount'));
         $totalGross = Decimal::sum($totalNet, $totalTax);
         $rounding = Decimal::sum($order->orderTotal, -$totalGross);
+        $this->refuseAGapNoRoundingMakes($order, $totalGross, $rounding, $taxSummary);
 
         $invoice = [
             'number' => $order->number,
@@ -110,6 +112,35 @@ final class InvoiceMapper
         }
 
         return $body;
+    }
+
+    /**
+     * Each figure the shop rounded, each line's net and each rate's tax, is at
+     * most half a minor unit off, so the rounding amount is at most that many
+     * half units. A larger gap between the order's total and its lines and VAT
+     * is something else, such as a total not recalculated after the order was
+     * edited, and the invoice would show it as a rounding.
+     *
+     * @param list<array{vatCategoryCode: string, vatRate: float, taxableAmount: float, taxAmount: float}> $taxSummary
+     */
+    private function refuseAGapNoRoundingMakes(SourceOrder $order, float $gross, float $rounding, array $taxSummary): void
+    {
+        $taxedRates = count(array_filter($taxSummary, static fn (array $group): bool => $group['vatRate'] > 0.0));
+        $bound = Decimal::sum(...array_fill(0, count($order->lines) + $taxedRates, 0.5 * 10 ** -$order->priceDecimals));
+        if (abs($rounding) <= $bound) {
+            return;
+        }
+
+        // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+        throw new MissingOrderDataException(sprintf(
+            'Order %s totals %s, and its lines and VAT add up to %s. The difference, %s, is more than rounding makes (at most %s for this order), so the total does not match the order\'s items, as after an edit saved without "Recalculate". Recalculate the order, then generate the invoice again.',
+            $order->number,
+            Decimal::shortest($order->orderTotal),
+            Decimal::shortest($gross),
+            Decimal::shortest($rounding),
+            Decimal::shortest($bound),
+        ));
+        // phpcs:enable
     }
 
     /**

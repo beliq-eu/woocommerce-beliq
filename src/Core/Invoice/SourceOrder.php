@@ -19,6 +19,7 @@ final readonly class SourceOrder
      * @param list<SourceLine> $lines
      * @param list<RateTax> $rateTaxes the VAT the shop charged, per rate
      * @param float $orderTotal what the shop charged in all
+     * @param int $priceDecimals the decimals the shop rounds its prices and taxes to
      */
     public function __construct(
         public string $number,
@@ -29,6 +30,7 @@ final readonly class SourceOrder
         public array $lines,
         public array $rateTaxes,
         public float $orderTotal,
+        public int $priceDecimals,
         public ?string $dueDate = null,
         public ?PaymentMeans $paymentMeans = null,
         public ?string $paymentTerms = null,

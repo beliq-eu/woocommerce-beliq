@@ -70,6 +70,7 @@ final class WooOrderAdapter
             lines: $lines,
             rateTaxes: $order->getRateTaxes(),
             orderTotal: $order->getOrderTotal(),
+            priceDecimals: $order->getPriceDecimals(),
             paymentMeans: $config->paymentMeans?->withReference($number),
             buyerReference: $this->buyerReference($order, $number, $config->standard),
             zeroRateCategory: $config->zeroRateCategory,

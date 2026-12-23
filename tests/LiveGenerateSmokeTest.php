@@ -97,6 +97,7 @@ final class LiveGenerateSmokeTest extends TestCase
             lines: [new SourceLine('Consulting', 10.0, 1000.0, 19.0, 'HUR')],
             rateTaxes: [new RateTax(19.0, 190.0)],
             orderTotal: 1190.0,
+            priceDecimals: 2,
             paymentMeans: (new PaymentMeans('58', 'DE89370400440532013000', 'COBADEFFXXX', 'Commerzbank'))->withReference('SW10042'),
             buyerReference: 'SW10042',
         );
@@ -128,6 +129,7 @@ final class LiveGenerateSmokeTest extends TestCase
             lines: [new SourceLine('Conseil', 10.0, 1000.0, 20.0, 'HUR')],
             rateTaxes: [new RateTax(20.0, 200.0)],
             orderTotal: 1200.0,
+            priceDecimals: 2,
             paymentMeans: (new PaymentMeans('58', 'FR7630006000011234567890189'))->withReference('FR10042'),
             buyerReference: 'FR10042',
         );
