@@ -5,7 +5,6 @@ namespace Beliq\WooCommerce\Config;
 use Beliq\Core\Invoice\Address;
 use Beliq\Core\Invoice\Party;
 use Beliq\Core\Invoice\PaymentMeans;
-use Beliq\Core\Invoice\SourceOrder;
 
 /**
  * The merchant's plugin settings as a typed value object. The seller is
@@ -153,13 +152,14 @@ final readonly class PluginConfig
     }
 
     /**
-     * Whether the plugin should generate for this order. With the business-only
-     * scope (the default) a private-consumer order is skipped: checkout data for
-     * a consumer is often too thin to form a clean invoice.
+     * Whether the plugin should generate for an order whose buyer does or does
+     * not look like a business. With the business-only scope (the default) a
+     * private-consumer order is skipped: checkout data for a consumer is often
+     * too thin to form a clean invoice.
      */
-    public function allowsOrder(SourceOrder $order): bool
+    public function allowsBuyer(bool $buyerIsBusiness): bool
     {
-        return !$this->businessOnly || $order->buyerIsBusiness();
+        return !$this->businessOnly || $buyerIsBusiness;
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace Beliq\WooCommerce\Tests\Support;
 
+use Beliq\Core\Invoice\RateTax;
 use Beliq\WooCommerce\Order\LineData;
 use Beliq\WooCommerce\Order\OrderData;
 
@@ -16,6 +17,7 @@ final readonly class StubOrderData implements OrderData
      * @param list<LineData> $productLines
      * @param list<LineData> $shippingLines
      * @param list<LineData> $feeLines
+     * @param list<RateTax> $rateTaxes
      */
     public function __construct(
         private array $productLines = [],
@@ -36,7 +38,9 @@ final readonly class StubOrderData implements OrderData
         private ?string $billingState = null,
         private ?string $buyerVatId = null,
         private ?string $buyerReferenceRaw = null,
-        private ?string $customerReference = null,
+        private array $rateTaxes = [],
+        private float $orderTotal = 0.0,
+        private int $priceDecimals = 2,
     ) {
     }
 
@@ -115,9 +119,19 @@ final readonly class StubOrderData implements OrderData
         return $this->buyerReferenceRaw;
     }
 
-    public function getCustomerReference(): ?string
+    public function getRateTaxes(): array
     {
-        return $this->customerReference;
+        return $this->rateTaxes;
+    }
+
+    public function getOrderTotal(): float
+    {
+        return $this->orderTotal;
+    }
+
+    public function getPriceDecimals(): int
+    {
+        return $this->priceDecimals;
     }
 
     public function getProductLines(): iterable

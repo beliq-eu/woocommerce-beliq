@@ -226,7 +226,7 @@ class InvoiceIntegration extends WC_Integration
             'buyerReferenceMetaKey' => [
                 'title' => __('Buyer reference meta key', 'beliq-e-invoicing'),
                 'type' => 'text',
-                'description' => __('The buyer reference (BT-10). Falls back to a customer reference, then the order number, when empty.', 'beliq-e-invoicing'),
+                'description' => __('The buyer reference (BT-10), such as a Leitweg-ID, as the buyer gave it. XRechnung and Peppol BIS need one: an order without it gets no invoice.', 'beliq-e-invoicing'),
                 'default' => '',
             ],
         ];

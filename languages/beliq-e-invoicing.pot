@@ -212,7 +212,7 @@ msgstr ""
 msgid "The automatic e-invoice failed: %s"
 msgstr ""
 
-msgid "The buyer reference (BT-10). Falls back to a customer reference, then the order number, when empty."
+msgid "The buyer reference (BT-10), such as a Leitweg-ID, as the buyer gave it. XRechnung and Peppol BIS need one: an order without it gets no invoice."
 msgstr ""
 
 msgid "The tax treatment for zero-rated lines is your call. Reverse charge and intra-community supply are not auto-detected."

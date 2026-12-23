@@ -91,7 +91,7 @@ function configure_beliq(string $baseUrl, string $apiKey, string $standard, stri
         'zeroRateCategory' => 'Z',
         'paymentMeansCode' => '58',
         'buyerVatMetaKey' => '_billing_vat',
-        'buyerReferenceMetaKey' => '',
+        'buyerReferenceMetaKey' => '_buyer_reference',
     ], $seller);
 
     update_option(WooPluginConfigProvider::OPTION, $settings);
@@ -110,8 +110,8 @@ function make_product(string $name, string $price): WC_Product_Simple
 }
 
 /**
- * A B2B order: billing company + VAT id meta, taxed line, guest customer so the
- * buyer reference falls back to the order number.
+ * A B2B order: billing company + VAT id meta, taxed line, and a buyer
+ * reference in the mapped meta key, which XRechnung and Peppol BIS need.
  */
 function make_b2b_order(WC_Product $product, int $qty, string $country, string $city, string $postcode, ?string $vat, ?string $company): WC_Order
 {
@@ -129,6 +129,7 @@ function make_b2b_order(WC_Product $product, int $qty, string $country, string $
     if ($vat !== null) {
         $order->update_meta_data('_billing_vat', $vat);
     }
+    $order->update_meta_data('_buyer_reference', '04011000-12345-67');
     $order->add_product($product, $qty);
     $order->calculate_totals(true);
     $order->save();

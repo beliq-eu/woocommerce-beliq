@@ -36,9 +36,31 @@ The Composer copy and the directory copy sit in different folders, so WordPress 
 - Settings live in a `WC_Integration` (`src/Integration/InvoiceIntegration.php`); `WooPluginConfigProvider` reads them into the typed `PluginConfig`, coercing WooCommerce's `yes` / `no` checkbox values.
 - `OrderStatusTrigger` fires on `woocommerce_order_status_changed`; when the order reaches the configured status it hands the order to `InvoiceAttempts`, and it never lets a failure break the transition (errors go to the WooCommerce log, source `beliq`).
 - `InvoiceAttempts` (`src/Retry/`) makes the first attempt in the status change and, when beliq cannot be reached or is unavailable, the later ones from an Action Scheduler action (hook `beliq_retry_invoice`, group `beliq`). See "When beliq is unavailable" below.
-- `WcOrderData` / `WcLineData` wrap a `WC_Order` behind the `OrderData` / `LineData` seam (line net from `get_total()`, rate from `WC_Tax`, buyer VAT and reference from the configured meta keys), so `WooOrderAdapter` maps against plain data.
-- `InvoiceGenerator` maps the order, applies the business-only gate, has `InvoiceNumbering` pick the invoice number, issue date and preceding invoice, calls beliq, and hands the bytes to `DocumentStore`, which writes them to a protected uploads subdirectory and records the location and the number in order meta. See "Invoice numbers and dates" below.
+- `WcOrderData` / `WcLineData` wrap a `WC_Order` behind the `OrderData` / `LineData` seam (line net as `WC_Order::get_line_total()` rounds it, rate from the order's own tax item, the order's stored tax and total, buyer VAT and reference from the configured meta keys), so `WooOrderAdapter` maps against plain data.
+- `InvoiceGenerator` applies the business-only gate, maps the order, has `InvoiceNumbering` pick the invoice number, issue date and preceding invoice, calls beliq, and hands the bytes to `DocumentStore`, which writes them to a protected uploads subdirectory and records the location and the number in order meta. See "Invoice numbers and dates" below.
 - `OrderMetabox` shows the status and a download button; `OrderActions` serves the capability-checked download and a manual (re)generate, and adds the native WooCommerce order-action entry.
+
+## What the invoice carries
+
+Every amount on the invoice is one the order holds:
+
+- Each line's price is its net for the whole quantity, as WooCommerce rounds it under the store's decimals (`WC_Order::get_line_total()`), with the quantity as the price base quantity (BT-149). WooCommerce stores no unit price, so the plugin divides none out. A coupon is already in each line's net.
+- Each line's VAT rate is the one the order's own tax item records, so it stays right after the rate is changed or deleted in the tax settings.
+- The VAT at each rate is the order's stored tax. The totals are exact sums of the lines and the VAT. Where the order's total differs from them by a rounding, the difference is the rounding amount (BT-114).
+- The buyer reference (BT-10) is the value in the order meta key you name, and nothing else.
+
+The plugin rounds nothing and computes no tax. An order it cannot state this way gets no invoice, and the order note and the beliq box say why:
+
+- no billing company and no billing first or last name;
+- XRechnung or Peppol BIS with no buyer reference;
+- a line below zero, such as a fee booked as a discount (an invoice line cannot have a negative price);
+- a line taxed at more than one rate, or under a tax rate the order holds no tax item for;
+- a tax item that records no rate, as tax items made before WooCommerce 3.7 do;
+- a VAT rate on the lines with no tax of the order at that rate, or the reverse;
+- more than one VAT rate, with the tax at a rate held at more decimals than the store's prices, as WooCommerce holds it with "Rounding: Round tax at subtotal level, instead of rounding per line" on: no figure of the order then states the tax at each rate. The order's figures decide this, not the setting;
+- a total that differs from the lines and the VAT by more than rounding makes, which is half a cent (at 2 decimals) for each line and each VAT rate: a total not recalculated after the order was edited, for one.
+
+beliq itself refuses an amount with more than two decimals (a store set to 3 decimals), and a rounding amount on the Basic WL profile, which has no field for one. The business-only setting is applied first, so a consumer order it skips is never refused.
 
 ## When beliq is unavailable
 
@@ -64,7 +86,7 @@ Making a document again ("Regenerate" in the beliq box, or "Generate beliq e-inv
 - Before its first download, nobody holds the document. The new one keeps its number and takes the day it is made.
 - After its first download, the order can have changed since, so the new document is a new invoice. It takes the next number, `<order number>-<n>`, one more than the highest suffix issued for the order, the order number counting as 1 and suffixes matched without regard to case. It names the invoice it replaces, the last one issued for the order, in the preceding invoice reference (BG-3), which EN 16931 uses for a corrected preceding invoice: that invoice's number (BT-25), and its issue date (BT-26) where the plugin recorded one. An order note names the replaced invoice. The plugin does not cancel it; that stays with you.
 
-The new document overwrites the stored one, and the download is named by the invoice number (`invoice-1001-2.xml`). The order number stays the payment reference (BT-83) and the buyer reference fallback (BT-10). The invoice type (BT-3) stays 380, a commercial invoice.
+The new document overwrites the stored one, and the download is named by the invoice number (`invoice-1001-2.xml`). The order number stays the payment reference (BT-83). The invoice type (BT-3) stays 380, a commercial invoice.
 
 No standard sets the form `<order number>-<n>`. It extends the order-number series the first document uses; whether that series meets your invoice-numbering obligations is yours to judge. With WooCommerce's own order numbers, which are the order IDs, `<order>-<n>` cannot be another order's number. A plugin that changes order numbers through the `woocommerce_order_number` filter could give another order a number of that form; the plugin does not compare numbers across orders. Such a plugin can also change an order's number after its first invoice. The next document then carries the new order number, or the next `-<n>` once an invoice carried it, and names the last invoice issued for the order, under whichever number, as the one it replaces.
 

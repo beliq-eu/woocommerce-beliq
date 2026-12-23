@@ -2,6 +2,8 @@
 
 namespace Beliq\WooCommerce\Order;
 
+use Beliq\Core\Invoice\RateTax;
+
 /**
  * The narrow, read-only view of an order the adapter needs. A WC_Order wrapper
  * implements it over the live WooCommerce order (resolving the configured meta
@@ -50,9 +52,6 @@ interface OrderData
     /** Buyer reference (BT-10) as stored, e.g. a Leitweg-ID (nullable). */
     public function getBuyerReferenceRaw(): ?string;
 
-    /** A stable customer identifier used as the buyer-reference fallback. */
-    public function getCustomerReference(): ?string;
-
     /** @return iterable<LineData> */
     public function getProductLines(): iterable;
 
@@ -61,4 +60,17 @@ interface OrderData
 
     /** @return iterable<LineData> */
     public function getFeeLines(): iterable;
+
+    /**
+     * The VAT the store charged, one entry per rate, as the store rounds it.
+     *
+     * @return list<RateTax>
+     */
+    public function getRateTaxes(): array;
+
+    /** What the store charged for the order in all. */
+    public function getOrderTotal(): float;
+
+    /** The decimals the store rounds its prices and taxes to. */
+    public function getPriceDecimals(): int;
 }
