@@ -119,6 +119,46 @@ final class WcOrderDataTest extends TestCase
         self::assertEquals([new RateTax(19.0, 15.65), new RateTax(7.0, 0.41)], $data->getRateTaxes());
     }
 
+    /**
+     * WooCommerce's get_tax_totals() keys its entries by rate code, which holds
+     * the country, the name and the priority and not the rate: a shop that names
+     * its 19 % and 7 % rates alike gets one entry for both.
+     */
+    public function testRatesThatShareARateCodeKeepTheirOwnTax(): void
+    {
+        $order = new WC_Order(['tax' => [
+            new WC_Order_Item_Tax(7, 'DE-MWST.-1', 19.0, '13.7'),
+            new WC_Order_Item_Tax(8, 'DE-MWST.-1', 7.0, '0.41'),
+        ]], totalTax: '14.11');
+        $data = new WcOrderData($order, PluginConfig::fromValues([]));
+
+        self::assertEquals([new RateTax(19.0, 13.7), new RateTax(7.0, 0.41)], $data->getRateTaxes());
+    }
+
+    /** A tax item from before WooCommerce 3.7 records no rate percent. */
+    public function testATaxItemWithNoRatePercentIsRefused(): void
+    {
+        $order = new WC_Order([
+            'line_item' => [new WC_Order_Item_Product('Widget', 1, '100.00', '19.00', null, [7 => '19.00'], 100.0)],
+            'tax' => [new WC_Order_Item_Tax(7, 'DE-MWST-1', null, '19.00')],
+        ], orderNumber: '1048');
+
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('Order 1048 has a tax item for rate id 7 that records no rate.');
+
+        $this->lines($order);
+    }
+
+    public function testATaxItemWithNoRatePercentIsRefusedForTheTaxToo(): void
+    {
+        $order = new WC_Order(['tax' => [new WC_Order_Item_Tax(7, 'DE-MWST-1', null, '19.00')]], totalTax: '19.00', orderNumber: '1048');
+
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('Order 1048 has a tax item for rate id 7 that records no rate.');
+
+        (new WcOrderData($order, PluginConfig::fromValues([])))->getRateTaxes();
+    }
+
     public function testAnOrderWithSeveralRatesHeldUnroundedIsRefused(): void
     {
         $order = new WC_Order(['tax' => [

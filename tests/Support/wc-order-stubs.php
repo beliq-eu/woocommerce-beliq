@@ -84,7 +84,7 @@ class WC_Order_Item_Tax extends WC_Order_Item
     public function __construct(
         private readonly int $rateId,
         private readonly string $rateCode,
-        private readonly float $ratePercent,
+        private readonly ?float $ratePercent,
         private readonly string $taxTotal,
         private readonly string $shippingTaxTotal = '0',
     ) {
@@ -101,7 +101,7 @@ class WC_Order_Item_Tax extends WC_Order_Item
         return $this->rateCode;
     }
 
-    public function get_rate_percent(): float
+    public function get_rate_percent(): ?float
     {
         return $this->ratePercent;
     }
@@ -148,28 +148,6 @@ class WC_Order
         }
 
         return $item->roundedTotal;
-    }
-
-    /**
-     * As WooCommerce builds it (abstract-wc-order.php, get_tax_totals): the tax
-     * items summed by rate code, the line tax and the shipping tax, unrounded.
-     *
-     * @return array<string, stdClass>
-     */
-    public function get_tax_totals(): array
-    {
-        $totals = [];
-        foreach ($this->get_items('tax') as $tax) {
-            if (!$tax instanceof WC_Order_Item_Tax) {
-                continue;
-            }
-            $code = $tax->get_rate_code();
-            $totals[$code] ??= (object) ['amount' => 0.0];
-            $totals[$code]->rate_id = $tax->get_rate_id();
-            $totals[$code]->amount += (float) $tax->get_tax_total() + (float) $tax->get_shipping_tax_total();
-        }
-
-        return $totals;
     }
 
     public function get_total(): string

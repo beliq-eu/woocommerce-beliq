@@ -155,14 +155,16 @@ final class WcOrderData implements OrderData
      */
     public function getRateTaxes(): array
     {
+        // Each tax item, and not get_tax_totals(), which keys its entries by rate
+        // code: the code holds the country, the name and the priority, so two
+        // rates named alike share one entry.
         $byRate = [];
-        foreach ($this->order->get_tax_totals() as $total) {
-            $rate = $this->taxItemRate((int) $total->rate_id);
-            if ($rate === null) {
-                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
-                throw new MissingOrderDataException(sprintf('Order %s holds tax under rate id %d, for which it has no tax item.', $this->getOrderNumber(), (int) $total->rate_id));
+        foreach ($this->order->get_items('tax') as $tax) {
+            if (!$tax instanceof WC_Order_Item_Tax) {
+                continue;
             }
-            $byRate[Decimal::shortest($rate)][] = [$rate, (float) $total->amount];
+            $rate = $this->ratePercent($tax);
+            $byRate[Decimal::shortest($rate)][] = [$rate, Decimal::sum((float) $tax->get_tax_total(), (float) $tax->get_shipping_tax_total())];
         }
 
         if (count($byRate) === 1) {
@@ -243,11 +245,27 @@ final class WcOrderData implements OrderData
     {
         foreach ($this->order->get_items('tax') as $tax) {
             if ($tax instanceof WC_Order_Item_Tax && (int) $tax->get_rate_id() === $rateId) {
-                return (float) $tax->get_rate_percent();
+                return $this->ratePercent($tax);
             }
         }
 
         return null;
+    }
+
+    /**
+     * A tax item made before WooCommerce 3.7 records no rate percent, and names
+     * no rate: WC_Order_Item_Tax's $extra_data defaults rate_percent to null,
+     * which its stubs type as float.
+     */
+    private function ratePercent(WC_Order_Item_Tax $tax): float
+    {
+        $percent = $tax->get_rate_percent();
+        if ($percent === null) { // @phpstan-ignore identical.alwaysFalse (see the docblock)
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+            throw new MissingOrderDataException(sprintf('Order %s has a tax item for rate id %d that records no rate.', $this->getOrderNumber(), (int) $tax->get_rate_id()));
+        }
+
+        return (float) $percent;
     }
 
     private function metaOrNull(string $metaKey): ?string
