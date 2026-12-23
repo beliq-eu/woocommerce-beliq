@@ -26,8 +26,7 @@ final readonly class InvoiceIssue
     /**
      * Puts the invoice number (BT-1), the issue date (BT-2) and the preceding
      * invoice reference (BG-3: BT-25, and BT-26 where it was recorded) on a
-     * generate body. The order number stays the payment reference and the
-     * buyer reference fallback.
+     * generate body. The order number stays the payment reference.
      *
      * @param array<string, mixed> $body
      * @return array<string, mixed>

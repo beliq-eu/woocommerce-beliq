@@ -170,7 +170,7 @@ update_option(WooPluginConfigProvider::OPTION, [
     'zeroRateCategory' => 'Z',
     'paymentMeansCode' => '58',
     'buyerVatMetaKey' => '_billing_vat',
-    'buyerReferenceMetaKey' => '',
+    'buyerReferenceMetaKey' => '_buyer_reference',
     'sellerName' => 'Muster Handel GmbH',
     'sellerVatId' => 'DE123456789',
     'sellerEmail' => 'buchhaltung@muster-handel.de',
@@ -210,6 +210,7 @@ function b2b_order(WC_Product $product): WC_Order
     $order->set_billing_postcode('20095');
     $order->set_billing_country('DE');
     $order->set_billing_email('einkauf@example.de');
+    $order->update_meta_data('_buyer_reference', '04011000-12345-67');
     $order->update_meta_data('_billing_vat', 'DE987654321');
     $order->add_product($product, 1);
     $order->calculate_totals(true);
