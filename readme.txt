@@ -30,7 +30,7 @@ Features:
 * A business-only default: generate only when the buyer looks like a business (VAT ID or company), or widen it to every order.
 * Seller legal details, payment account, and VAT category for zero-rated lines, all configurable.
 * Reads a buyer VAT ID and a buyer reference (for example a Leitweg-ID) from order meta keys you name, so data another plugin stores can flow onto the invoice. XRechnung and Peppol BIS orders without a buyer reference get no invoice.
-* Sends the order's own figures: each line's net as WooCommerce rounds it, the order's own VAT rates and tax, and its total. The plugin rounds nothing. An order it cannot state that way gets no invoice, and the order says why.
+* Sends the order's own figures: each line's net as WooCommerce rounds it, the order's own VAT rates and tax, and its total. The plugin rounds nothing. An order it cannot state that way, such as one with no buyer name or a line below zero, gets no invoice, and the order says why. beliq refuses an amount with more than two decimals, and a rounding amount on the Basic WL profile.
 * Manual generate and regenerate from the order screen, with a capability-checked download.
 * High-Performance Order Storage (HPOS) compatible.
 

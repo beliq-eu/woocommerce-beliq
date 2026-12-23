@@ -55,7 +55,9 @@ The plugin rounds nothing and computes no tax. An order it cannot state this way
 - XRechnung or Peppol BIS with no buyer reference;
 - a line below zero, such as a fee booked as a discount (an invoice line cannot have a negative price);
 - a line taxed at more than one rate, or under a tax rate the order holds no tax item for;
-- more than one VAT rate while WooCommerce's "Rounding: Round tax at subtotal level, instead of rounding per line" is on, because WooCommerce then holds no rounded tax per rate.
+- a tax item that records no rate, as tax items made before WooCommerce 3.7 do;
+- a VAT rate on the lines with no tax of the order at that rate, or the reverse;
+- more than one VAT rate, with the tax at a rate held at more decimals than the store's prices, as WooCommerce holds it with "Rounding: Round tax at subtotal level, instead of rounding per line" on: no figure of the order then states the tax at each rate. The order's figures decide this, not the setting;
 - a total that differs from the lines and the VAT by more than rounding makes, which is half a cent (at 2 decimals) for each line and each VAT rate: a total not recalculated after the order was edited, for one.
 
 beliq itself refuses an amount with more than two decimals (a store set to 3 decimals), and a rounding amount on the Basic WL profile, which has no field for one. The business-only setting is applied first, so a consumer order it skips is never refused.
