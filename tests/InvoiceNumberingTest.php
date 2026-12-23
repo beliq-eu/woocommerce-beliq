@@ -5,6 +5,7 @@ namespace Beliq\WooCommerce\Tests;
 use Beliq\Core\Invoice\Address;
 use Beliq\Core\Invoice\Party;
 use Beliq\Core\Invoice\PaymentMeans;
+use Beliq\Core\Invoice\RateTax;
 use Beliq\Core\Service\InvoiceMapper;
 use Beliq\WooCommerce\Config\PluginConfig;
 use Beliq\WooCommerce\Invoice\InvoiceHistory;
@@ -105,14 +106,14 @@ final class InvoiceNumberingTest extends TestCase
         self::assertSame(['id' => '1001'], $invoice['precedingInvoiceReference'] ?? null);
     }
 
-    public function testTheOrderNumberStaysThePaymentReferenceAndTheBuyerReference(): void
+    public function testTheOrderNumberStaysThePaymentReferenceAndTheBuyerReferenceStaysTheMappedOne(): void
     {
         $invoice = $this->invoice(new InvoiceHistory(holdsDocument: true, downloadRecorded: false, issued: []));
 
         self::assertSame('1001-2', $invoice['number']);
         self::assertIsArray($invoice['paymentMeans']);
         self::assertSame('1001', $invoice['paymentMeans']['paymentReference']);
-        self::assertSame('1001', $invoice['buyerReference']);
+        self::assertSame('04011000-12345-67', $invoice['buyerReference']);
     }
 
     public function testSuffixesMatchWithoutRegardToCaseAndANumberOfAnotherFormDoesNotCount(): void
@@ -181,11 +182,14 @@ final class InvoiceNumberingTest extends TestCase
     private function invoice(InvoiceHistory $history): array
     {
         $order = new StubOrderData(
-            productLines: [new StubLineData('Widget', 1.0, 100.0, 19.0, taxRatePercent: 19.0, sku: 'WID-1')],
+            productLines: [new StubLineData('Widget', 1.0, 100.0, 19.0, sku: 'WID-1')],
             orderNumber: self::ORDER_NUMBER,
             issueDateYmd: self::ORDER_CREATED,
             billingCompany: 'Kaeufer AG',
             buyerVatId: 'DE987654321',
+            buyerReferenceRaw: '04011000-12345-67',
+            rateTaxes: [new RateTax(19.0, 19.0)],
+            orderTotal: 119.0,
         );
         $config = $this->config();
         $source = (new WooOrderAdapter())->toSourceOrder($order, $config);

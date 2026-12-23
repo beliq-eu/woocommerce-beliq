@@ -6,7 +6,8 @@ namespace Beliq\Core\Invoice;
  * A store order normalized to what EN 16931 needs, independent of any platform.
  * WooOrderAdapter fills this from a WooCommerce order, read through the
  * OrderData seam; the mapper turns it into a beliq generate body. dueDate,
- * issueDate are ISO dates (YYYY-MM-DD).
+ * issueDate are ISO dates (YYYY-MM-DD). Every amount is a figure the shop holds,
+ * as the shop rounds it.
  *
  * zeroRateCategory is the VAT category used for lines taxed at 0%. It defaults to
  * Z (zero-rated). The merchant owns this choice. Reverse charge is not
@@ -14,7 +15,11 @@ namespace Beliq\Core\Invoice;
  */
 final readonly class SourceOrder
 {
-    /** @param list<SourceLine> $lines */
+    /**
+     * @param list<SourceLine> $lines
+     * @param list<RateTax> $rateTaxes the VAT the shop charged, per rate
+     * @param float $orderTotal what the shop charged in all
+     */
     public function __construct(
         public string $number,
         public string $issueDate,
@@ -22,24 +27,15 @@ final readonly class SourceOrder
         public Party $seller,
         public Party $buyer,
         public array $lines,
+        public array $rateTaxes,
+        public float $orderTotal,
         public ?string $dueDate = null,
         public ?PaymentMeans $paymentMeans = null,
         public ?string $paymentTerms = null,
         public ?string $buyerReference = null,
         public ?string $orderReference = null,
         public ?string $note = null,
-        public bool $buyerFlaggedBusiness = false,
         public string $zeroRateCategory = 'Z',
     ) {
-    }
-
-    /**
-     * A buyer counts as a business when it carries a VAT ID or the order was
-     * flagged business at checkout. Drives whether the plugin generates at all.
-     */
-    public function buyerIsBusiness(): bool
-    {
-        return $this->buyerFlaggedBusiness
-            || ($this->buyer->vatId !== null && $this->buyer->vatId !== '');
     }
 }

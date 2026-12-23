@@ -5,6 +5,7 @@ namespace Beliq\WooCommerce\Tests;
 use Beliq\Core\Invoice\Address;
 use Beliq\Core\Invoice\Party;
 use Beliq\Core\Invoice\PaymentMeans;
+use Beliq\Core\Invoice\RateTax;
 use Beliq\Core\Invoice\SourceLine;
 use Beliq\Core\Invoice\SourceOrder;
 use Beliq\Core\Service\BeliqClient;
@@ -93,10 +94,11 @@ final class LiveGenerateSmokeTest extends TestCase
             currencyCode: 'EUR',
             seller: $seller,
             buyer: $buyer,
-            lines: [new SourceLine('Consulting', 10.0, 100.0, 1000.0, 19.0, 'HUR')],
+            lines: [new SourceLine('Consulting', 10.0, 1000.0, 19.0, 'HUR')],
+            rateTaxes: [new RateTax(19.0, 190.0)],
+            orderTotal: 1190.0,
             paymentMeans: (new PaymentMeans('58', 'DE89370400440532013000', 'COBADEFFXXX', 'Commerzbank'))->withReference('SW10042'),
             buyerReference: 'SW10042',
-            buyerFlaggedBusiness: true,
         );
     }
 
@@ -123,10 +125,11 @@ final class LiveGenerateSmokeTest extends TestCase
             currencyCode: 'EUR',
             seller: $seller,
             buyer: $buyer,
-            lines: [new SourceLine('Conseil', 10.0, 100.0, 1000.0, 20.0, 'HUR')],
+            lines: [new SourceLine('Conseil', 10.0, 1000.0, 20.0, 'HUR')],
+            rateTaxes: [new RateTax(20.0, 200.0)],
+            orderTotal: 1200.0,
             paymentMeans: (new PaymentMeans('58', 'FR7630006000011234567890189'))->withReference('FR10042'),
             buyerReference: 'FR10042',
-            buyerFlaggedBusiness: true,
         );
     }
 

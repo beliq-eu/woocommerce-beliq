@@ -2,6 +2,7 @@
 
 namespace Beliq\WooCommerce\Order;
 
+use Beliq\Core\Exception\MissingOrderDataException;
 use Beliq\Core\Invoice\Address;
 use Beliq\Core\Invoice\Party;
 use Beliq\Core\Invoice\SourceLine;
@@ -14,14 +15,35 @@ use Beliq\WooCommerce\Config\PluginConfig;
  * the client) is platform-agnostic.
  *
  * The order is read through the OrderData / LineData seam rather than WC_Order
- * directly, so this mapping runs and is tested without booting WordPress.
- * WooCommerce stores line totals net of tax, so a line's net is its total
- * as-is; the rate is the one WooCommerce applied when the wrapper resolved it,
- * otherwise it is recovered from the tax and net amounts. The seller comes from
- * plugin config, the buyer from the order's billing fields.
+ * directly, so this mapping runs and is tested without booting WordPress. The
+ * lines, the tax and the total are the store's own figures. The seller comes
+ * from plugin config, the buyer from the order's billing fields. A value the
+ * invoice needs and the order does not hold stops the invoice, naming it.
  */
 final class WooOrderAdapter
 {
+    /** The label of the buyer reference setting in the plugin's settings, named in a refusal. */
+    private const BUYER_REFERENCE_SETTING = 'Buyer reference meta key';
+
+    /**
+     * Standards that refuse an invoice without a buyer reference (BT-10):
+     * XRechnung by BR-DE-15, Peppol BIS by PEPPOL-EN16931-R003, which accepts an
+     * order reference (BT-13) instead; the plugin sends none.
+     */
+    private const BUYER_REFERENCE_STANDARDS = ['xrechnung', 'peppol-bis'];
+
+    /**
+     * Whether the buyer looks like a business: a billing company or a buyer VAT
+     * ID. The business-only setting decides on this before any invoice value is
+     * read, so an order it skips is never refused for a value only its invoice
+     * would need.
+     */
+    public function buyerIsBusiness(OrderData $order): bool
+    {
+        return $this->emptyToNull($order->getBillingCompany()) !== null
+            || $this->emptyToNull($order->getBuyerVatId()) !== null;
+    }
+
     public function toSourceOrder(OrderData $order, PluginConfig $config): SourceOrder
     {
         $lines = [];
@@ -46,48 +68,33 @@ final class WooOrderAdapter
             seller: $config->seller,
             buyer: $this->buildBuyer($order, $company, $vatId),
             lines: $lines,
+            rateTaxes: $order->getRateTaxes(),
+            orderTotal: $order->getOrderTotal(),
             paymentMeans: $config->paymentMeans?->withReference($number),
-            buyerReference: $this->buyerReference($order, $number),
-            buyerFlaggedBusiness: $company !== null,
+            buyerReference: $this->buyerReference($order, $number, $config->standard),
             zeroRateCategory: $config->zeroRateCategory,
         );
     }
 
     private function toSourceLine(LineData $line): SourceLine
     {
-        $quantity = $line->getQuantity();
-        $net = $line->getNetTotal();
-        $rate = $line->getTaxRatePercent() ?? $this->deriveRate($net, $line->getTaxTotal());
-
         return new SourceLine(
             description: $line->getName(),
-            quantity: $quantity,
-            unitNetPrice: $quantity > 0.0 ? $net / $quantity : $net,
-            lineNetTotal: $net,
-            vatRate: $rate,
+            quantity: $line->getQuantity(),
+            lineNetTotal: $line->getNetTotal(),
+            vatRate: $line->getTaxRatePercent(),
             itemId: $this->emptyToNull($line->getSku()),
         );
-    }
-
-    /**
-     * The VAT rate recovered from a line's tax and net amounts, used when the
-     * wrapper could not read the applied rate from the tax table. A zero net
-     * (a fully discounted line) yields a zero rate; the two-decimal rounding
-     * absorbs float noise so a 19% line reads as 19.0, not 18.999999.
-     */
-    private function deriveRate(float $net, float $taxTotal): float
-    {
-        if ($net === 0.0) {
-            return 0.0;
-        }
-
-        return round($taxTotal / $net * 100.0, 2);
     }
 
     private function buildBuyer(OrderData $order, ?string $company, ?string $vatId): Party
     {
         $personName = trim(($order->getBillingFirstName() ?? '') . ' ' . ($order->getBillingLastName() ?? ''));
-        $name = $company ?? ($personName !== '' ? $personName : 'Customer');
+        // The buyer name (BT-44) is required (BR-07), and no specification gives
+        // one for a buyer the order does not name.
+        $name = $company ?? ($personName !== '' ? $personName : null)
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+            ?? throw new MissingOrderDataException(sprintf('Order %s has no buyer name: it holds no billing company and no billing first or last name.', $order->getOrderNumber()));
 
         $address = new Address(
             city: $order->getBillingCity(),
@@ -108,18 +115,26 @@ final class WooOrderAdapter
     }
 
     /**
-     * The buyer reference (BT-10). A merchant routing to a public administration
-     * carries the buyer's Leitweg-ID in an order meta field; a plain commercial
-     * order falls back to the buyer's customer reference, then to the order
-     * number, so the field is always present (BR-DE-15).
+     * The buyer reference (BT-10), only as the order holds it in the meta field
+     * the merchant mapped: it is a reference the buyer assigned, such as a
+     * Leitweg-ID, and nothing else the order holds is one. Without it, a standard
+     * that needs one gets no invoice.
      */
-    private function buyerReference(OrderData $order, string $orderNumber): string
+    private function buyerReference(OrderData $order, string $orderNumber, string $standard): ?string
     {
-        return $this->firstNonEmpty([
-            $order->getBuyerReferenceRaw(),
-            $order->getCustomerReference(),
-            $orderNumber,
-        ]) ?? $orderNumber;
+        $reference = $this->firstNonEmpty([$order->getBuyerReferenceRaw()]);
+        if ($reference === null && in_array($standard, self::BUYER_REFERENCE_STANDARDS, true)) {
+            // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+            throw new MissingOrderDataException(sprintf(
+                'Order %s has no buyer reference (BT-10), which %s needs: map the order field that holds it in the setting "%s".',
+                $orderNumber,
+                $standard === 'xrechnung' ? 'XRechnung' : 'Peppol BIS',
+                self::BUYER_REFERENCE_SETTING,
+            ));
+            // phpcs:enable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+        }
+
+        return $reference;
     }
 
     /**
