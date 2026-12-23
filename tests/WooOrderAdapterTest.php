@@ -85,12 +85,10 @@ final class WooOrderAdapterTest extends TestCase
 
     public function testShippingAndFeeLinesAreIncluded(): void
     {
-        // Products, shipping, and fees each become a line; a negative fee (a
-        // discount booked as a fee) keeps its sign.
         $order = new StubOrderData(
             productLines: [new StubLineData('Book', 1.0, 20.0, 7.0, sku: 'BK-1')],
             shippingLines: [new StubLineData('Standard shipping', 1.0, 5.0, 19.0)],
-            feeLines: [new StubLineData('Loyalty discount', 1.0, -2.0, 19.0)],
+            feeLines: [new StubLineData('Gift wrap', 1.0, 2.0, 19.0)],
             billingCompany: 'Kim Trading',
         );
 
@@ -99,10 +97,25 @@ final class WooOrderAdapterTest extends TestCase
         self::assertCount(3, $source->lines);
         self::assertSame('Book', $source->lines[0]->description);
         self::assertSame('Standard shipping', $source->lines[1]->description);
-        self::assertEqualsWithDelta(5.0, $source->lines[1]->lineNetTotal, 0.001);
-        self::assertEqualsWithDelta(19.0, $source->lines[1]->vatRate, 0.001);
-        self::assertSame('Loyalty discount', $source->lines[2]->description);
-        self::assertEqualsWithDelta(-2.0, $source->lines[2]->lineNetTotal, 0.001);
+        self::assertSame(5.0, $source->lines[1]->lineNetTotal);
+        self::assertSame(19.0, $source->lines[1]->vatRate);
+        self::assertSame('Gift wrap', $source->lines[2]->description);
+        self::assertSame(2.0, $source->lines[2]->lineNetTotal);
+    }
+
+    public function testAFeeBelowZeroIsRefusedNamingIt(): void
+    {
+        $order = new StubOrderData(
+            productLines: [new StubLineData('Book', 1.0, 20.0, 7.0, sku: 'BK-1')],
+            feeLines: [new StubLineData('Loyalty discount', 1.0, -2.0, 19.0)],
+            orderNumber: 'WC-2001',
+            billingCompany: 'Kim Trading',
+        );
+
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('Order WC-2001, line "Loyalty discount" has a net below zero');
+
+        $this->adapter->toSourceOrder($order, $this->config());
     }
 
     public function testFullyDiscountedLineCarriesItsZeroNet(): void

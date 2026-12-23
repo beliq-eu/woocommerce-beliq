@@ -18,8 +18,7 @@ use WC_Product;
  * WcOrderData's reads, from stand-ins for WooCommerce's order classes. A line's
  * SKU comes from its product, and wc_get_product() is documented to return
  * WC_Product|null|false. A line's net is the one WooCommerce rounds, its rate
- * the one the order's tax item records, and each rate's tax WooCommerce's sum
- * rounded by wc_round_tax_total().
+ * the one the order's tax item records, and the tax the one the order holds.
  */
 final class WcOrderDataTest extends TestCase
 {
@@ -96,19 +95,41 @@ final class WcOrderDataTest extends TestCase
         $this->lines($order);
     }
 
-    public function testEachRatesTaxIsWooCommercesSumRoundedAsItRoundsATaxTotal(): void
+    public function testAnOrderWithOneRateSendsItsStoredTotalTax(): void
     {
-        // Round at subtotal on: the tax items hold the tax unrounded. Two rate
-        // codes at the same rate make one entry.
-        $order = new WC_Order(['tax' => [
-            new WC_Order_Item_Tax(7, 'DE-MWST-1', 19.0, '11.868613'),
-            new WC_Order_Item_Tax(9, 'DE-MWST-2', 19.0, '1.0', '0.95'),
-            new WC_Order_Item_Tax(8, 'DE-MWST-ERM-1', 7.0, '0.7'),
-        ]], total: '74.34');
+        // Round at subtotal on: the tax item holds the tax unrounded, and the
+        // order its total tax rounded.
+        $order = new WC_Order(['tax' => [new WC_Order_Item_Tax(7, 'DE-MWST-1', 19.0, '11.868613')]], total: '74.34', totalTax: '11.87');
         $data = new WcOrderData($order, PluginConfig::fromValues([]));
 
-        self::assertEquals([new RateTax(19.0, 13.82), new RateTax(7.0, 0.7)], $data->getRateTaxes());
+        self::assertEquals([new RateTax(19.0, 11.87)], $data->getRateTaxes());
         self::assertSame(74.34, $data->getOrderTotal());
+    }
+
+    public function testAnOrderWithSeveralRatesSendsEachAsItsTaxItemsHoldIt(): void
+    {
+        // Two rate codes at 19 % make one entry; the shipping tax counts in.
+        $order = new WC_Order(['tax' => [
+            new WC_Order_Item_Tax(7, 'DE-MWST-1', 19.0, '13.7'),
+            new WC_Order_Item_Tax(9, 'DE-MWST-2', 19.0, '1.0', '0.95'),
+            new WC_Order_Item_Tax(8, 'DE-MWST-ERM-1', 7.0, '0.41'),
+        ]], totalTax: '16.06');
+        $data = new WcOrderData($order, PluginConfig::fromValues([]));
+
+        self::assertEquals([new RateTax(19.0, 15.65), new RateTax(7.0, 0.41)], $data->getRateTaxes());
+    }
+
+    public function testAnOrderWithSeveralRatesHeldUnroundedIsRefused(): void
+    {
+        $order = new WC_Order(['tax' => [
+            new WC_Order_Item_Tax(7, 'DE-MWST-1', 19.0, '16.1158'),
+            new WC_Order_Item_Tax(8, 'DE-MWST-ERM-1', 7.0, '0.42875'),
+        ]], totalTax: '16.54', orderNumber: '1047');
+
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('Order 1047 holds its tax at more than one rate unrounded');
+
+        (new WcOrderData($order, PluginConfig::fromValues([])))->getRateTaxes();
     }
 
     /** @return list<WcLineData> */

@@ -47,17 +47,17 @@ final class WooOrderAdapter
     public function toSourceOrder(OrderData $order, PluginConfig $config): SourceOrder
     {
         $lines = [];
+        $number = $order->getOrderNumber();
         foreach ($order->getProductLines() as $line) {
-            $lines[] = $this->toSourceLine($line);
+            $lines[] = $this->toSourceLine($line, $number);
         }
         foreach ($order->getShippingLines() as $line) {
-            $lines[] = $this->toSourceLine($line);
+            $lines[] = $this->toSourceLine($line, $number);
         }
         foreach ($order->getFeeLines() as $line) {
-            $lines[] = $this->toSourceLine($line);
+            $lines[] = $this->toSourceLine($line, $number);
         }
 
-        $number = $order->getOrderNumber();
         $company = $this->emptyToNull($order->getBillingCompany());
         $vatId = $this->emptyToNull($order->getBuyerVatId());
 
@@ -76,8 +76,19 @@ final class WooOrderAdapter
         );
     }
 
-    private function toSourceLine(LineData $line): SourceLine
+    /**
+     * A line's price is its net (InvoiceMapper), and the item net price (BT-146)
+     * shall not be negative (BR-27). So a line below zero, such as a fee booked
+     * as a discount, cannot be stated as an invoice line, and the order is
+     * refused, naming it.
+     */
+    private function toSourceLine(LineData $line, string $orderNumber): SourceLine
     {
+        if ($line->getNetTotal() < 0.0) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+            throw new MissingOrderDataException(sprintf('Order %s, line "%s" has a net below zero, and an invoice line cannot carry a negative price (EN 16931 BR-27).', $orderNumber, $line->getName()));
+        }
+
         return new SourceLine(
             description: $line->getName(),
             quantity: $line->getQuantity(),

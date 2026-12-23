@@ -19,14 +19,17 @@ use WC_Product;
  * same under HPOS and the legacy posts store. All EN 16931 mapping decisions
  * stay in WooOrderAdapter; this class only exposes what the order holds.
  *
- * Every amount is one WooCommerce holds, rounded by WooCommerce's own functions
- * under the store's decimals: a line's net by WC_Order::get_line_total(), each
- * rate's tax by wc_round_tax_total(). A line's rate is the one the order's own
+ * Every amount is one WooCommerce holds: a line's net as
+ * WC_Order::get_line_total() rounds it under the store's decimals, the tax and
+ * the total as the order stores them. A line's rate is the one the order's own
  * tax item records, which stays as it was when the rate is later changed or
  * deleted in the tax settings.
  */
 final class WcOrderData implements OrderData
 {
+    /** The label of WooCommerce's tax setting, named in a refusal. */
+    private const ROUND_AT_SUBTOTAL_SETTING = 'Rounding: Round tax at subtotal level, instead of rounding per line';
+
     public function __construct(
         private readonly WC_Order $order,
         private readonly PluginConfig $config,
@@ -141,12 +144,14 @@ final class WcOrderData implements OrderData
     }
 
     /**
-     * One entry per rate of the order's tax items, each WooCommerce's sum of the
-     * line and shipping tax at that rate code (get_tax_totals()), rounded by
-     * wc_round_tax_total(), as WooCommerce rounds a tax total under the store's
-     * decimals and its tax rounding mode. With "round tax at subtotal" off the
-     * tax item already holds the rounded figure; with it on the order holds the
-     * tax per rate unrounded, and no other rounded figure per rate.
+     * The tax the order holds per rate, only as it holds it. With "Round tax at
+     * subtotal level" off each tax item holds its rate's tax rounded to the
+     * store's decimals. With it on the tax items hold the tax unrounded, and the
+     * only rounded tax figure is the order's total tax (get_total_tax()). So an
+     * order with one rate sends that total, and an order with more than one rate
+     * whose tax per rate has more decimals than the store's prices is refused:
+     * no figure of the shop states its tax per rate. The order's own figures
+     * decide this, not the setting, which can have changed since the order.
      */
     public function getRateTaxes(): array
     {
@@ -157,12 +162,22 @@ final class WcOrderData implements OrderData
                 // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
                 throw new MissingOrderDataException(sprintf('Order %s holds tax under rate id %d, for which it has no tax item.', $this->getOrderNumber(), (int) $total->rate_id));
             }
-            $byRate[Decimal::shortest($rate)][] = [$rate, wc_round_tax_total((float) $total->amount)];
+            $byRate[Decimal::shortest($rate)][] = [$rate, (float) $total->amount];
         }
 
+        if (count($byRate) === 1) {
+            return [new RateTax(array_values($byRate)[0][0][0], (float) $this->order->get_total_tax())];
+        }
+
+        $decimals = wc_get_price_decimals();
         $rateTaxes = [];
         foreach ($byRate as $entries) {
-            $rateTaxes[] = new RateTax($entries[0][0], Decimal::sum(...array_column($entries, 1)));
+            $amount = Decimal::sum(...array_column($entries, 1));
+            if (Decimal::places($amount) > $decimals) {
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+                throw new MissingOrderDataException(sprintf('Order %s holds its tax at more than one rate unrounded, as WooCommerce does with "%s" on, so no figure of the order states the tax at each rate.', $this->getOrderNumber(), self::ROUND_AT_SUBTOTAL_SETTING));
+            }
+            $rateTaxes[] = new RateTax($entries[0][0], $amount);
         }
 
         return $rateTaxes;

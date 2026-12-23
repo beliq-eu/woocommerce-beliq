@@ -39,6 +39,12 @@ final class Decimal
         return (float) ($total . 'e' . $lowest);
     }
 
+    /** How many decimals the figure's shortest decimal has: 2 for 13.2, 6 for 13.187437. */
+    public static function places(float $value): int
+    {
+        return max(0, -self::parts($value)[1]);
+    }
+
     /**
      * The shortest decimal that reads back as the same double, laid out as
      * json_encode lays it out at `serialize_precision` -1. json_encode writes

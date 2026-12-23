@@ -218,14 +218,10 @@ class WC_Order
     }
 }
 
-if (!function_exists('wc_round_tax_total')) {
-    /**
-     * WooCommerce's wc_round_tax_total() for a store at 2 decimals. WooCommerce
-     * rounds half down there when prices are entered with tax
-     * (wc_get_tax_rounding_mode()); no figure of these tests ends on a half.
-     */
-    function wc_round_tax_total(float|string $value, ?int $precision = null): float
+if (!function_exists('wc_get_price_decimals')) {
+    /** The store's price decimals; these stand-ins hold a store at 2. */
+    function wc_get_price_decimals(): int
     {
-        return round((float) $value, $precision ?? 2, PHP_ROUND_HALF_UP);
+        return 2;
     }
 }
