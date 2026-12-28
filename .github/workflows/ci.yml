@@ -59,7 +59,7 @@ jobs:
         run: composer phpstan
 
   guard:
-    uses: beliq-eu/.github/.github/workflows/guard.yml@33f95405d38befffbc219e5ff7987228f69c652b # main
+    uses: beliq-eu/.github/.github/workflows/guard.yml@dbabea3947d702aeb47668e9351defa33ae730bb # main
     with:
       source-paths: src/
 
