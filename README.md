@@ -49,7 +49,7 @@ Every amount on the invoice is one the order holds:
 - The VAT at each rate is the order's stored tax. The totals are exact sums of the lines and the VAT. Where the order's total differs from them by a rounding, the difference is the rounding amount (BT-114).
 - The buyer reference (BT-10) is the value in the order meta key you name, and nothing else.
 
-The plugin rounds nothing and computes no tax. An order it cannot state this way gets no invoice, and the order note and the beliq box say why:
+The plugin rounds nothing and computes no tax. An order it cannot state this way gets no invoice. On an automatic attempt the order note and the beliq box say why; on "Generate now" the notice points to WooCommerce > Status > Logs (source: beliq), which holds the reason:
 
 - the profile Extended, which the plugin no longer offers: Factur-X's Extended rules need a due date (BT-9) or payment terms (BT-20) when an amount is due (BR-CO-25), and the plugin sends neither;
 - no billing company and no billing first or last name;
