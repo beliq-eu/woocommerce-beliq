@@ -41,7 +41,7 @@ if ($GLOBALS['STUB'] === '') {
 }
 
 const DB_DOWN = ['status' => 503, 'headers' => ['Content-Type' => 'application/json', 'Retry-After' => '30'], 'body' => '{"success":false,"error":{"code":"DATABASE_UNAVAILABLE","message":"The database is unavailable."}}'];
-const INVALID = ['status' => 422, 'headers' => ['Content-Type' => 'application/json'], 'body' => '{"success":false,"error":{"code":"INVALID_INVOICE","message":"The invoice is not valid."}}'];
+const INVALID = ['status' => 422, 'headers' => ['Content-Type' => 'application/json'], 'body' => '{"success":false,"error":{"code":"INVALID_INVOICE","message":"Generated invoice failed validation","details":{"validationResult":{"valid":false,"errors":[{"ruleId":"BR-CO-25","severity":"fatal","message":"x"}],"warnings":[]}}}}'];
 const INVOICE = ['status' => 200, 'headers' => ['Content-Type' => 'application/xml'], 'body' => '<?xml version="1.0" encoding="UTF-8"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"/>'];
 
 function stub_script(array $responses): void
@@ -224,7 +224,7 @@ stub_script([DB_DOWN, DB_DOWN, DB_DOWN, INVOICE]);
 $id = paid_order($product);
 check(count(stub_generate_calls()) === 1, 'the status change made one attempt');
 check(invoice_files($id) === [], 'no invoice yet');
-check(fresh($id)->get_meta(OrderNotesRecorder::META_FAILURE) === 'DATABASE_UNAVAILABLE (HTTP 503)', 'the failure is on the order');
+check(fresh($id)->get_meta(OrderNotesRecorder::META_FAILURE) === 'DATABASE_UNAVAILABLE (HTTP 503): The database is unavailable', 'the failure is on the order');
 check(fresh($id)->get_meta(OrderNotesRecorder::META_NEXT_ATTEMPT_AT) !== '', 'with its next attempt');
 check(count(beliq_notes($id)) === 1, 'and as an order note');
 $pending = pending_actions($id);
@@ -263,7 +263,7 @@ WP_CLI::log('== beliq rejects the invoice ==');
 stub_script([INVALID]);
 $id = paid_order($product);
 check(count(stub_generate_calls()) === 1, 'one attempt');
-check(fresh($id)->get_meta(OrderNotesRecorder::META_FAILURE) === 'INVALID_INVOICE (HTTP 422)', 'the rejection is on the order');
+check(fresh($id)->get_meta(OrderNotesRecorder::META_FAILURE) === 'INVALID_INVOICE (HTTP 422): Generated invoice failed validation (BR-CO-25)', 'the rejection is on the order');
 check(fresh($id)->get_meta(OrderNotesRecorder::META_NEXT_ATTEMPT_AT) === '', 'with no next attempt');
 check(retry_state($id) === null && pending_actions($id) === [], 'nothing queued');
 run_queue_cli();

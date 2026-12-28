@@ -169,7 +169,7 @@ final class BeliqClient
             $details = $decoded['error']['details'] ?? null;
         }
 
-        // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $message and $code come off the wire, and the only reader is wc_get_logger(); the admin notice OrderActions renders is a fixed translated string. Escape at the output site if that ever changes.
+        // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- $message and $code come off the wire. The order shows them (RetrySchedule::describe) through wp_kses_post() in its note and esc_html() in the beliq box, and wc_get_logger() logs them; the admin notice OrderActions renders is a fixed translated string.
         throw new BeliqApiException($message, $code, $res['status'], $details, self::retryAfterSeconds($res['headers']['retry-after'] ?? null));
     }
 

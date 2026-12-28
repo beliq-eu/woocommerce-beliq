@@ -205,7 +205,7 @@ msgstr ""
 msgid "The account the buyer pays into. Leave the payment fields empty to omit payment details."
 msgstr ""
 
-#. translators: %s: the beliq error code or the connection failure
+#. translators: %s: the beliq error with the API's message, the connection failure, or what the order lacks
 msgid "The automatic e-invoice failed: %s"
 msgstr ""
 
@@ -253,11 +253,11 @@ msgstr ""
 msgid "beliq e-invoice %1$s replaces invoice %2$s. The plugin does not cancel %2$s."
 msgstr ""
 
-#. translators: 1: the beliq error code or the connection failure, 2: date and time of the next attempt
+#. translators: 1: the beliq error with the API's message, the connection failure, or what the order lacks, 2: date and time of the next attempt
 msgid "beliq e-invoice failed: %1$s. Next automatic attempt at %2$s."
 msgstr ""
 
-#. translators: %s: the beliq error code or the connection failure
+#. translators: %s: the beliq error with the API's message, the connection failure, or what the order lacks
 msgid "beliq e-invoice failed: %s. No further automatic attempt; use \"Generate now\" in the beliq box."
 msgstr ""
 

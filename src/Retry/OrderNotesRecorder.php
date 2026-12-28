@@ -26,14 +26,14 @@ final class OrderNotesRecorder implements FailureRecorder
         if ($nextAttemptAt === null) {
             $order->delete_meta_data(self::META_NEXT_ATTEMPT_AT);
             $note = sprintf(
-                /* translators: %s: the beliq error code or the connection failure */
+                /* translators: %s: the beliq error with the API's message, the connection failure, or what the order lacks */
                 __('beliq e-invoice failed: %s. No further automatic attempt; use "Generate now" in the beliq box.', 'beliq-e-invoicing'),
                 $description,
             );
         } else {
             $order->update_meta_data(self::META_NEXT_ATTEMPT_AT, gmdate('c', $nextAttemptAt));
             $note = sprintf(
-                /* translators: 1: the beliq error code or the connection failure, 2: date and time of the next attempt */
+                /* translators: 1: the beliq error with the API's message, the connection failure, or what the order lacks, 2: date and time of the next attempt */
                 __('beliq e-invoice failed: %1$s. Next automatic attempt at %2$s.', 'beliq-e-invoicing'),
                 $description,
                 wp_date((string) get_option('date_format') . ' ' . (string) get_option('time_format'), $nextAttemptAt),
