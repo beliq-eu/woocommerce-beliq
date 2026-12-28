@@ -37,7 +37,8 @@ final class WooOrderAdapter
      * rules apply BR-CO-25, which needs a due date (BT-9) or payment terms
      * (BT-20) when an amount is due, and the plugin sends neither, so no
      * Extended invoice from it passed. A shop that chose it still holds the
-     * value, and its orders are refused, naming it.
+     * value, and its orders are refused, naming it. The settings page then
+     * shows the first option, EN 16931, selected, so the refusal says to save.
      */
     private const RETIRED_PROFILE = 'extended';
 
@@ -58,7 +59,7 @@ final class WooOrderAdapter
         $number = $order->getOrderNumber();
         if ($config->effectiveProfile() === self::RETIRED_PROFILE) {
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
-            throw new MissingOrderDataException(sprintf('Order %s is under the profile Extended, which the plugin no longer offers: an Extended invoice needs a due date (BT-9) or payment terms (BT-20) (BR-CO-25), and the plugin sends neither. Choose EN 16931 or Basic WL.', $number));
+            throw new MissingOrderDataException(sprintf('Order %s is under the profile Extended, which the plugin no longer offers: an Extended invoice needs a due date (BT-9) or payment terms (BT-20) (BR-CO-25), and the plugin sends neither. Choose EN 16931 or Basic WL under "Profile" and save.', $number));
         }
 
         $lines = [];

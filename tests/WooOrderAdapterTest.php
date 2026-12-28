@@ -231,10 +231,15 @@ final class WooOrderAdapterTest extends TestCase
             billingCompany: 'BX',
         );
 
-        $this->expectException(MissingOrderDataException::class);
-        $this->expectExceptionMessage('Order WC-2001 is under the profile Extended, which the plugin no longer offers');
-
-        $this->adapter->toSourceOrder($order, $this->config(profile: 'extended'));
+        try {
+            $this->adapter->toSourceOrder($order, $this->config(profile: 'extended'));
+            self::fail('An order under the profile Extended got an invoice.');
+        } catch (MissingOrderDataException $e) {
+            self::assertStringStartsWith('Order WC-2001 is under the profile Extended, which the plugin no longer offers', $e->getMessage());
+            // The order shows 255 characters, and the end says what to do.
+            self::assertStringEndsWith('Choose EN 16931 or Basic WL under "Profile" and save.', $e->getMessage());
+            self::assertLessThanOrEqual(255, mb_strlen($e->getMessage()));
+        }
     }
 
     public function testAStoredExtendedProfileIsNoRefusalWhereTheStandardPinsItsOwn(): void
