@@ -172,7 +172,6 @@ class InvoiceIntegration extends WC_Integration
                 'options' => [
                     'en16931' => __('EN 16931 (comfort)', 'beliq-e-invoicing'),
                     'basicwl' => __('Basic WL', 'beliq-e-invoicing'),
-                    'extended' => __('Extended', 'beliq-e-invoicing'),
                 ],
             ],
             'output' => [

@@ -33,6 +33,15 @@ final class WooOrderAdapter
     private const BUYER_REFERENCE_STANDARDS = ['xrechnung', 'peppol-bis'];
 
     /**
+     * The profile up to 0.2.5 offered and no longer does. Factur-X's Extended
+     * rules apply BR-CO-25, which needs a due date (BT-9) or payment terms
+     * (BT-20) when an amount is due, and the plugin sends neither, so no
+     * Extended invoice from it passed. A shop that chose it still holds the
+     * value, and its orders are refused, naming it.
+     */
+    private const RETIRED_PROFILE = 'extended';
+
+    /**
      * Whether the buyer looks like a business: a billing company or a buyer VAT
      * ID. The business-only setting decides on this before any invoice value is
      * read, so an order it skips is never refused for a value only its invoice
@@ -46,8 +55,13 @@ final class WooOrderAdapter
 
     public function toSourceOrder(OrderData $order, PluginConfig $config): SourceOrder
     {
-        $lines = [];
         $number = $order->getOrderNumber();
+        if ($config->effectiveProfile() === self::RETIRED_PROFILE) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+            throw new MissingOrderDataException(sprintf('Order %s is under the profile Extended, which the plugin no longer offers: an Extended invoice needs a due date (BT-9) or payment terms (BT-20) (BR-CO-25), and the plugin sends neither. Choose EN 16931 or Basic WL.', $number));
+        }
+
+        $lines = [];
         foreach ($order->getProductLines() as $line) {
             $lines[] = $this->toSourceLine($line, $number);
         }

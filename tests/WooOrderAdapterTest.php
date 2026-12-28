@@ -223,6 +223,34 @@ final class WooOrderAdapterTest extends TestCase
         self::assertNull($source->buyerReference);
     }
 
+    public function testTheExtendedProfileIsRefusedNamingTheSetting(): void
+    {
+        $order = new StubOrderData(
+            productLines: [new StubLineData('Item', 1.0, 100.0, 19.0, sku: 'I-1')],
+            orderNumber: 'WC-2001',
+            billingCompany: 'BX',
+        );
+
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('Order WC-2001 is under the profile Extended, which the plugin no longer offers');
+
+        $this->adapter->toSourceOrder($order, $this->config(profile: 'extended'));
+    }
+
+    public function testAStoredExtendedProfileIsNoRefusalWhereTheStandardPinsItsOwn(): void
+    {
+        $order = new StubOrderData(
+            productLines: [new StubLineData('Item', 1.0, 100.0, 19.0, sku: 'I-1')],
+            orderNumber: 'WC-2001',
+            billingCompany: 'BX',
+            buyerReferenceRaw: '04011000-12345-67',
+        );
+
+        $source = $this->adapter->toSourceOrder($order, $this->config(standard: 'xrechnung', profile: 'extended'));
+
+        self::assertSame('WC-2001', $source->number);
+    }
+
     public function testPaymentMeansCarriesTheOrderNumberAsReference(): void
     {
         $order = new StubOrderData(
@@ -266,14 +294,14 @@ final class WooOrderAdapterTest extends TestCase
         self::assertSame(100.0, $source->lines[0]->lineNetTotal);
     }
 
-    private function config(?PaymentMeans $paymentMeans = null): PluginConfig
+    private function config(?PaymentMeans $paymentMeans = null, string $standard = 'zugferd', string $profile = 'en16931'): PluginConfig
     {
         return new PluginConfig(
             enabled: true,
             apiKey: 'test-key',
             baseUrl: 'https://api.beliq.eu',
-            standard: 'zugferd',
-            profile: 'en16931',
+            standard: $standard,
+            profile: $profile,
             output: 'pdf',
             businessOnly: true,
             triggerEvent: 'processing',

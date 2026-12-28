@@ -76,9 +76,6 @@ msgstr ""
 msgid "EN 16931 (comfort)"
 msgstr ""
 
-msgid "Extended"
-msgstr ""
-
 msgid "Factur-X (hybrid PDF)"
 msgstr ""
 
