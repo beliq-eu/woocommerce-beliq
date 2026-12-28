@@ -4,9 +4,9 @@ namespace Beliq\WooCommerce\Order;
 
 /**
  * A read-only holder for one order line, filled by WcOrderData from a
- * WC_Order_Item. It carries the values already resolved off the item (net total,
- * tax total, the applied VAT rate where WC_Tax could supply it, the SKU) so the
- * adapter maps against plain data and needs no WooCommerce to run.
+ * WC_Order_Item. It carries the values already resolved off the item and its
+ * order (the rounded net, the rate, the SKU) so the adapter maps against plain
+ * data and needs no WooCommerce to run.
  */
 final readonly class WcLineData implements LineData
 {
@@ -14,8 +14,7 @@ final readonly class WcLineData implements LineData
         private string $name,
         private float $quantity,
         private float $netTotal,
-        private float $taxTotal,
-        private ?float $taxRatePercent,
+        private float $taxRatePercent,
         private ?string $sku,
     ) {
     }
@@ -35,12 +34,7 @@ final readonly class WcLineData implements LineData
         return $this->netTotal;
     }
 
-    public function getTaxTotal(): float
-    {
-        return $this->taxTotal;
-    }
-
-    public function getTaxRatePercent(): ?float
+    public function getTaxRatePercent(): float
     {
         return $this->taxRatePercent;
     }

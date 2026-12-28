@@ -53,7 +53,7 @@ final class InvoiceAttemptsTest extends TestCase
         self::assertNull($this->retries->find(self::ORDER));
         self::assertSame([], $this->retries->pending);
         self::assertSame('clear', end($this->recorder->events));
-        self::assertSame('DATABASE_UNAVAILABLE (HTTP 503)', $this->recorder->failures[0]['description']);
+        self::assertSame('DATABASE_UNAVAILABLE (HTTP 503): down', $this->recorder->failures[0]['description']);
         self::assertSame(self::T0 + 120, $this->recorder->failures[0]['nextAttemptAt']);
     }
 
@@ -69,7 +69,7 @@ final class InvoiceAttemptsTest extends TestCase
         self::assertSame([], $this->retries->pending);
         self::assertSame([[
             'orderId' => self::ORDER,
-            'description' => 'INVALID_INVOICE (HTTP 422)',
+            'description' => 'INVALID_INVOICE (HTTP 422): invalid',
             'at' => self::T0,
             'nextAttemptAt' => null,
         ]], $this->recorder->failures);
@@ -116,7 +116,7 @@ final class InvoiceAttemptsTest extends TestCase
         self::assertNull($this->retries->find(self::ORDER));
         self::assertSame([], $this->retries->pending);
         $last = $this->recorder->failures[array_key_last($this->recorder->failures)];
-        self::assertSame('ENGINE_UNAVAILABLE (HTTP 503)', $last['description']);
+        self::assertSame('ENGINE_UNAVAILABLE (HTTP 503): engine', $last['description']);
         self::assertNull($last['nextAttemptAt']);
     }
 
@@ -254,7 +254,7 @@ final class InvoiceAttemptsTest extends TestCase
 
         self::assertSame([[
             'orderId' => self::ORDER,
-            'description' => 'INVALID_INVOICE (HTTP 422)',
+            'description' => 'INVALID_INVOICE (HTTP 422): invalid',
             'at' => $this->now,
             'nextAttemptAt' => null,
         ]], $this->recorder->failures);

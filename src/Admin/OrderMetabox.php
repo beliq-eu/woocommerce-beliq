@@ -88,7 +88,7 @@ final class OrderMetabox
         $failure = (string) $order->get_meta(OrderNotesRecorder::META_FAILURE);
         if (!$hasDocument && $failure !== '') {
             echo '<p><strong>' . esc_html(sprintf(
-                /* translators: %s: the beliq error code or the connection failure */
+                /* translators: %s: the beliq error with the API's message, the connection failure, or what the order lacks */
                 __('The automatic e-invoice failed: %s', 'beliq-e-invoicing'),
                 $failure,
             )) . '</strong></p>';

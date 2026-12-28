@@ -4,8 +4,6 @@ namespace Beliq\WooCommerce\Tests;
 
 use Beliq\Core\Invoice\Address;
 use Beliq\Core\Invoice\Party;
-use Beliq\Core\Invoice\SourceLine;
-use Beliq\Core\Invoice\SourceOrder;
 use Beliq\WooCommerce\Config\PluginConfig;
 use PHPUnit\Framework\TestCase;
 
@@ -134,17 +132,17 @@ final class PluginConfigTest extends TestCase
         self::assertSame('en16931', PluginConfig::fromValues(['profile' => '   '])->profile);
     }
 
-    public function testAllowsOrderRespectsBusinessOnlyScope(): void
+    public function testAllowsBuyerRespectsBusinessOnlyScope(): void
     {
         $businessOnly = PluginConfig::fromValues(['businessOnly' => true]);
         $everyOrder = PluginConfig::fromValues(['businessOnly' => false]);
 
-        self::assertTrue($businessOnly->allowsOrder($this->orderFor(business: true)));
-        self::assertFalse($businessOnly->allowsOrder($this->orderFor(business: false)));
-        self::assertTrue($everyOrder->allowsOrder($this->orderFor(business: false)));
+        self::assertTrue($businessOnly->allowsBuyer(true));
+        self::assertFalse($businessOnly->allowsBuyer(false));
+        self::assertTrue($everyOrder->allowsBuyer(false));
     }
 
-    public function testPluginConfigAllowsOrderDirectly(): void
+    public function testPluginConfigAllowsBuyerDirectly(): void
     {
         $config = new PluginConfig(
             enabled: true,
@@ -159,8 +157,8 @@ final class PluginConfigTest extends TestCase
             seller: new Party('S', new Address('C', '1', 'DE')),
         );
 
-        self::assertTrue($config->allowsOrder($this->orderFor(business: true)));
-        self::assertFalse($config->allowsOrder($this->orderFor(business: false)));
+        self::assertTrue($config->allowsBuyer(true));
+        self::assertFalse($config->allowsBuyer(false));
     }
 
     public function testProfileIsOmittedForStandardsThatPinTheirOwn(): void
@@ -212,20 +210,4 @@ final class PluginConfigTest extends TestCase
         );
     }
 
-    private function orderFor(bool $business): SourceOrder
-    {
-        return new SourceOrder(
-            number: 'X1',
-            issueDate: '2026-06-30',
-            currencyCode: 'EUR',
-            seller: new Party('Seller', new Address('Berlin', '10115', 'DE')),
-            buyer: new Party(
-                'Buyer',
-                new Address('Berlin', '10115', 'DE'),
-                vatId: $business ? 'DE123456789' : null,
-            ),
-            lines: [new SourceLine('Item', 1.0, 100.0, 100.0, 19.0)],
-            buyerFlaggedBusiness: $business,
-        );
-    }
 }

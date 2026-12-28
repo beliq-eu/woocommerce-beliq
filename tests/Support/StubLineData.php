@@ -14,8 +14,7 @@ final readonly class StubLineData implements LineData
         private string $name,
         private float $quantity,
         private float $netTotal,
-        private float $taxTotal,
-        private ?float $taxRatePercent = null,
+        private float $taxRatePercent = 0.0,
         private ?string $sku = null,
     ) {
     }
@@ -35,12 +34,7 @@ final readonly class StubLineData implements LineData
         return $this->netTotal;
     }
 
-    public function getTaxTotal(): float
-    {
-        return $this->taxTotal;
-    }
-
-    public function getTaxRatePercent(): ?float
+    public function getTaxRatePercent(): float
     {
         return $this->taxRatePercent;
     }

@@ -2,9 +2,11 @@
 
 namespace Beliq\WooCommerce\Tests;
 
+use Beliq\Core\Exception\MissingOrderDataException;
 use Beliq\Core\Invoice\Address;
 use Beliq\Core\Invoice\Party;
 use Beliq\Core\Invoice\PaymentMeans;
+use Beliq\Core\Invoice\RateTax;
 use Beliq\Core\Invoice\SourceLine;
 use Beliq\Core\Invoice\SourceOrder;
 use Beliq\Core\Service\InvoiceMapper;
@@ -19,11 +21,13 @@ final class InvoiceMapperTest extends TestCase
         $this->mapper = new InvoiceMapper();
     }
 
-    public function testStandardRatedSingleLine(): void
+    public function testALineSendsItsNetAsThePriceForItsWholeQuantity(): void
     {
-        $order = $this->order([
-            new SourceLine('Consulting', 10.0, 100.0, 1000.0, 19.0, 'HUR'),
-        ]);
+        $order = $this->order(
+            [new SourceLine('Consulting', 10.0, 1000.0, 19.0, 'HUR')],
+            [new RateTax(19.0, 190.0)],
+            1190.0,
+        );
 
         $body = $this->mapper->toGenerateBody($order, 'xrechnung', 'xml');
 
@@ -32,77 +36,150 @@ final class InvoiceMapperTest extends TestCase
         self::assertArrayNotHasKey('profile', $body);
 
         $invoice = $body['invoice'];
-        self::assertSame('S', $invoice['lines'][0]['vatCategoryCode']);
-        self::assertSame('HUR', $invoice['lines'][0]['unitCode']);
-
-        self::assertCount(1, $invoice['taxSummary']);
-        self::assertSame('S', $invoice['taxSummary'][0]['vatCategoryCode']);
-        self::assertEqualsWithDelta(1000.0, $invoice['taxSummary'][0]['taxableAmount'], 0.001);
-        self::assertEqualsWithDelta(190.0, $invoice['taxSummary'][0]['taxAmount'], 0.001);
-
-        self::assertEqualsWithDelta(1000.0, $invoice['totalNetAmount'], 0.001);
-        self::assertEqualsWithDelta(190.0, $invoice['totalTaxAmount'], 0.001);
-        self::assertEqualsWithDelta(1190.0, $invoice['totalGrossAmount'], 0.001);
+        self::assertSame([[
+            'description' => 'Consulting',
+            'quantity' => 10.0,
+            'unitCode' => 'HUR',
+            'unitPrice' => 1000.0,
+            'priceBaseQuantity' => 10.0,
+            'lineTotal' => 1000.0,
+            'vatRate' => 19.0,
+            'vatCategoryCode' => 'S',
+        ]], $invoice['lines']);
+        self::assertSame([[
+            'vatCategoryCode' => 'S',
+            'vatRate' => 19.0,
+            'taxableAmount' => 1000.0,
+            'taxAmount' => 190.0,
+        ]], $invoice['taxSummary']);
+        self::assertSame(1000.0, $invoice['totalNetAmount']);
+        self::assertSame(190.0, $invoice['totalTaxAmount']);
+        self::assertSame(1190.0, $invoice['totalGrossAmount']);
+        self::assertArrayNotHasKey('roundingAmount', $invoice);
     }
 
-    public function testMixedRatesProduceTwoGroupsSortedByRate(): void
+    public function testEachRateTakesTheShopsTaxAndTheGroupsAreSortedByRate(): void
     {
-        $order = $this->order([
-            new SourceLine('Standard item', 1.0, 1000.0, 1000.0, 19.0),
-            new SourceLine('Reduced item', 1.0, 100.0, 100.0, 7.0),
-        ]);
-
-        $summary = $this->mapper->toGenerateBody($order, 'xrechnung')['invoice']['taxSummary'];
-
-        self::assertCount(2, $summary);
-        // Sorted by category then rate ascending: 7% before 19%.
-        self::assertEqualsWithDelta(7.0, $summary[0]['vatRate'], 0.001);
-        self::assertEqualsWithDelta(7.0, $summary[0]['taxAmount'], 0.001);
-        self::assertEqualsWithDelta(19.0, $summary[1]['vatRate'], 0.001);
-        self::assertEqualsWithDelta(190.0, $summary[1]['taxAmount'], 0.001);
-    }
-
-    public function testTotalsAreConsistentAcrossGroups(): void
-    {
-        $order = $this->order([
-            new SourceLine('Standard item', 1.0, 1000.0, 1000.0, 19.0),
-            new SourceLine('Reduced item', 1.0, 100.0, 100.0, 7.0),
-        ]);
+        $order = $this->order(
+            [
+                new SourceLine('Standard item', 1.0, 69.4, 19.0),
+                new SourceLine('Reduced item', 1.0, 100.0, 7.0),
+            ],
+            [new RateTax(19.0, 13.2), new RateTax(7.0, 7.0)],
+            189.6,
+        );
 
         $invoice = $this->mapper->toGenerateBody($order, 'xrechnung')['invoice'];
 
-        self::assertEqualsWithDelta(1100.0, $invoice['totalNetAmount'], 0.001);
-        self::assertEqualsWithDelta(197.0, $invoice['totalTaxAmount'], 0.001);
-        self::assertEqualsWithDelta(1297.0, $invoice['totalGrossAmount'], 0.001);
-        // BR-CO-15: gross equals net plus tax.
-        self::assertEqualsWithDelta(
-            $invoice['totalNetAmount'] + $invoice['totalTaxAmount'],
-            $invoice['totalGrossAmount'],
-            0.001,
-        );
+        // 69.4 x 19 % is 13.186; the shop charged 13.2, and that is what is sent.
+        self::assertSame(7.0, $invoice['taxSummary'][0]['vatRate']);
+        self::assertSame(7.0, $invoice['taxSummary'][0]['taxAmount']);
+        self::assertSame(19.0, $invoice['taxSummary'][1]['vatRate']);
+        self::assertSame(13.2, $invoice['taxSummary'][1]['taxAmount']);
+        self::assertSame(169.4, $invoice['totalNetAmount']);
+        self::assertSame(20.2, $invoice['totalTaxAmount']);
+        self::assertSame(189.6, $invoice['totalGrossAmount']);
+        self::assertArrayNotHasKey('roundingAmount', $invoice);
     }
 
-    public function testZeroRateUsesConfiguredCategory(): void
+    public function testSumsAreExactDecimalsNotFloatingPointSums(): void
     {
+        // 69.4 + 13.2 as doubles is 82.60000000000001.
         $order = $this->order(
-            [new SourceLine('Zero-rated', 1.0, 500.0, 500.0, 0.0)],
-            ['zeroRateCategory' => 'Z'],
+            [
+                new SourceLine('A', 3.0, 8.39, 19.0),
+                new SourceLine('B', 7.0, 58.76, 19.0),
+                new SourceLine('C', 1.0, 2.25, 19.0),
+            ],
+            [new RateTax(19.0, 13.2)],
+            82.6,
         );
+
+        $invoice = $this->mapper->toGenerateBody($order, 'xrechnung')['invoice'];
+
+        self::assertSame(69.4, $invoice['taxSummary'][0]['taxableAmount']);
+        self::assertSame(69.4, $invoice['totalNetAmount']);
+        self::assertSame(82.6, $invoice['totalGrossAmount']);
+    }
+
+    /** @return iterable<string, array{float, float, float}> */
+    public static function shopTotalsOffTheLines(): iterable
+    {
+        yield 'a cent above' => [13.19, 82.6, 0.01];
+        yield 'a cent below' => [13.21, 82.6, -0.01];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('shopTotalsOffTheLines')]
+    public function testTheShopsOrderTotalMinusTheGrossIsTheRoundingAmount(float $tax, float $orderTotal, float $rounding): void
+    {
+        $order = $this->order([new SourceLine('A', 1.0, 69.4, 19.0)], [new RateTax(19.0, $tax)], $orderTotal);
+
+        $invoice = $this->mapper->toGenerateBody($order, 'zugferd')['invoice'];
+
+        self::assertSame($rounding, $invoice['roundingAmount']);
+    }
+
+    /**
+     * One line and one rate: each is at most half a cent off, so a rounding
+     * amount of a cent is the most rounding makes.
+     */
+    public function testAGapOfOneCentPerTwoRoundedFiguresIsARounding(): void
+    {
+        $order = $this->order([new SourceLine('A', 1.0, 69.4, 19.0)], [new RateTax(19.0, 13.19)], 82.6);
+
+        self::assertSame(0.01, $this->mapper->toGenerateBody($order, 'zugferd')['invoice']['roundingAmount']);
+    }
+
+    /** An order edited and saved without "Recalculate" keeps its old total. */
+    public function testAGapLargerThanRoundingMakesIsRefused(): void
+    {
+        $order = $this->order([new SourceLine('A', 2.0, 200.0, 19.0)], [new RateTax(19.0, 38.0)], 119.0);
+
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('Order INV-2026-001 totals 119, and its lines and VAT add up to 238. The difference, -119, is more than rounding makes (at most 0.01 for this order)');
+
+        $this->mapper->toGenerateBody($order, 'zugferd');
+    }
+
+    public function testTwoCentsOnOneLineAndOneRateIsRefused(): void
+    {
+        $order = $this->order([new SourceLine('A', 1.0, 69.4, 19.0)], [new RateTax(19.0, 13.18)], 82.6);
+
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('The difference, 0.02, is more than rounding makes (at most 0.01 for this order)');
+
+        $this->mapper->toGenerateBody($order, 'zugferd');
+    }
+
+    public function testAFigureIsSentAtThePrecisionTheShopHoldsIt(): void
+    {
+        // A shop set to 3 decimals: the plugin rounds nothing, and the engine
+        // refuses a line net past two decimals (BR-DEC-23), naming it.
+        $order = $this->order([new SourceLine('Odd', 3.0, 9.999, 19.0)], [new RateTax(19.0, 1.9)], 11.899);
+
+        $invoice = $this->mapper->toGenerateBody($order, 'xrechnung')['invoice'];
+
+        self::assertSame(9.999, $invoice['lines'][0]['unitPrice']);
+        self::assertSame(9.999, $invoice['lines'][0]['lineTotal']);
+        self::assertSame(9.999, $invoice['totalNetAmount']);
+        self::assertArrayNotHasKey('roundingAmount', $invoice);
+    }
+
+    public function testZeroRateUsesConfiguredCategoryWithNoTax(): void
+    {
+        $order = $this->order([new SourceLine('Zero-rated', 1.0, 500.0, 0.0)], [], 500.0, ['zeroRateCategory' => 'Z']);
 
         $invoice = $this->mapper->toGenerateBody($order, 'xrechnung')['invoice'];
 
         self::assertSame('Z', $invoice['lines'][0]['vatCategoryCode']);
         self::assertSame('Z', $invoice['taxSummary'][0]['vatCategoryCode']);
-        self::assertEqualsWithDelta(0.0, $invoice['taxSummary'][0]['taxAmount'], 0.001);
-        self::assertEqualsWithDelta(500.0, $invoice['totalNetAmount'], 0.001);
-        self::assertEqualsWithDelta(500.0, $invoice['totalGrossAmount'], 0.001);
+        self::assertSame(0.0, $invoice['taxSummary'][0]['taxAmount']);
+        self::assertSame(500.0, $invoice['totalGrossAmount']);
     }
 
     public function testExplicitLineCategoryWins(): void
     {
-        $order = $this->order([
-            new SourceLine('Reverse charge', 1.0, 500.0, 500.0, 0.0, 'C62', 'AE'),
-        ]);
+        $order = $this->order([new SourceLine('Reverse charge', 1.0, 500.0, 0.0, 'C62', 'AE')], [], 500.0);
 
         $invoice = $this->mapper->toGenerateBody($order, 'xrechnung')['invoice'];
 
@@ -110,48 +187,32 @@ final class InvoiceMapperTest extends TestCase
         self::assertSame('AE', $invoice['taxSummary'][0]['vatCategoryCode']);
     }
 
-    public function testRoundingKeepsTwoDecimalsAndConsistentTotals(): void
+    public function testALineRateWithNoTaxOfTheShopIsRefused(): void
     {
-        $order = $this->order([
-            new SourceLine('Odd price', 3.0, 3.333, 9.999, 19.0),
-        ]);
+        $order = $this->order([new SourceLine('A', 1.0, 100.0, 19.0)], [new RateTax(7.0, 7.0)], 107.0);
 
-        $invoice = $this->mapper->toGenerateBody($order, 'xrechnung')['invoice'];
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('has lines at 19 % VAT and no tax of the shop at that rate');
 
-        self::assertEqualsWithDelta(3.33, $invoice['lines'][0]['unitPrice'], 0.0001);
-        self::assertEqualsWithDelta(10.0, $invoice['lines'][0]['lineTotal'], 0.0001);
-        self::assertEqualsWithDelta(10.0, $invoice['totalNetAmount'], 0.0001);
-        self::assertEqualsWithDelta(1.9, $invoice['totalTaxAmount'], 0.0001);
-        self::assertEqualsWithDelta(11.9, $invoice['totalGrossAmount'], 0.0001);
+        $this->mapper->toGenerateBody($order, 'xrechnung');
     }
 
-    /**
-     * BR-CO-10: the invoice's sum of line net amounts (BT-106) must equal the sum
-     * of the line nets as emitted (BT-131), and BR-S-08 holds each VAT group to
-     * the same rule. WooCommerce stores line nets past two decimals, so rounding
-     * the group's unrounded sum once can land a cent away from the rounded lines.
-     */
-    public function testTotalsSumTheRoundedLinesNotTheUnroundedOnes(): void
+    public function testATaxOfTheShopAtARateNoLineCarriesIsRefused(): void
     {
-        $order = $this->order([
-            new SourceLine('First', 1.0, 8.404, 8.404, 19.0),
-            new SourceLine('Second', 1.0, 8.404, 8.404, 19.0),
-        ]);
+        $order = $this->order([new SourceLine('A', 1.0, 100.0, 19.0)], [new RateTax(19.0, 19.0), new RateTax(7.0, 0.5)], 119.5);
 
-        $invoice = $this->mapper->toGenerateBody($order, 'xrechnung')['invoice'];
-        $lineSum = round(array_sum(array_column($invoice['lines'], 'lineTotal')), 2);
+        $this->expectException(MissingOrderDataException::class);
+        $this->expectExceptionMessage('holds tax at 7 % VAT, which none of its lines carries');
 
-        self::assertEqualsWithDelta(16.80, $lineSum, 0.0001);
-        self::assertEqualsWithDelta($lineSum, $invoice['totalNetAmount'], 0.0001);
-        self::assertEqualsWithDelta($lineSum, $invoice['taxSummary'][0]['taxableAmount'], 0.0001);
-        self::assertEqualsWithDelta(3.19, $invoice['totalTaxAmount'], 0.0001);
-        self::assertEqualsWithDelta(19.99, $invoice['totalGrossAmount'], 0.0001);
+        $this->mapper->toGenerateBody($order, 'xrechnung');
     }
 
     public function testOptionalFieldsIncludedWhenSet(): void
     {
         $order = $this->order(
-            [new SourceLine('Item', 1.0, 100.0, 100.0, 19.0)],
+            [new SourceLine('Item', 1.0, 100.0, 19.0)],
+            null,
+            null,
             [
                 'dueDate' => '2026-02-14',
                 'buyerReference' => 'BUYER-01',
@@ -176,7 +237,7 @@ final class InvoiceMapperTest extends TestCase
     public function testOptionalFieldsOmittedWhenAbsent(): void
     {
         $invoice = $this->mapper->toGenerateBody(
-            $this->order([new SourceLine('Item', 1.0, 100.0, 100.0, 19.0)]),
+            $this->order([new SourceLine('Item', 1.0, 100.0, 19.0)]),
             'xrechnung',
         )['invoice'];
 
@@ -191,7 +252,7 @@ final class InvoiceMapperTest extends TestCase
     public function testProfilePassedThroughWhenGiven(): void
     {
         $body = $this->mapper->toGenerateBody(
-            $this->order([new SourceLine('Item', 1.0, 100.0, 100.0, 19.0)]),
+            $this->order([new SourceLine('Item', 1.0, 100.0, 19.0)]),
             'xrechnung',
             'xml',
             'en16931',
@@ -200,29 +261,18 @@ final class InvoiceMapperTest extends TestCase
         self::assertSame('en16931', $body['profile']);
     }
 
-    public function testBuyerIsBusinessDetection(): void
-    {
-        $withVat = $this->order([new SourceLine('Item', 1.0, 100.0, 100.0, 19.0)], ['buyerVatId' => 'FR12345678901']);
-        self::assertTrue($withVat->buyerIsBusiness());
-
-        $flagged = $this->order([new SourceLine('Item', 1.0, 100.0, 100.0, 19.0)], ['buyerFlaggedBusiness' => true]);
-        self::assertTrue($flagged->buyerIsBusiness());
-
-        $consumer = $this->order([new SourceLine('Item', 1.0, 100.0, 100.0, 19.0)]);
-        self::assertFalse($consumer->buyerIsBusiness());
-    }
-
     public function testEmptyLinesThrows(): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        $this->mapper->toGenerateBody($this->order([]), 'xrechnung');
+        $this->mapper->toGenerateBody($this->order([], [], 0.0), 'xrechnung');
     }
 
     /**
      * @param list<SourceLine> $lines
+     * @param list<RateTax>|null $rateTaxes null: 19.0 at 19 %, for the 100.0 lines of tests about other fields
      * @param array<string, mixed> $overrides
      */
-    private function order(array $lines, array $overrides = []): SourceOrder
+    private function order(array $lines, ?array $rateTaxes = null, ?float $orderTotal = null, array $overrides = []): SourceOrder
     {
         $seller = new Party('Seller GmbH', new Address('Berlin', '10115', 'DE', 'Hauptstrasse 1'), 'DE123456789');
         $buyer = new Party(
@@ -238,13 +288,15 @@ final class InvoiceMapperTest extends TestCase
             seller: $seller,
             buyer: $buyer,
             lines: $lines,
+            rateTaxes: $rateTaxes ?? [new RateTax(19.0, 19.0)],
+            orderTotal: $orderTotal ?? 119.0,
+            priceDecimals: 2,
             dueDate: $overrides['dueDate'] ?? null,
             paymentMeans: $overrides['paymentMeans'] ?? null,
             paymentTerms: $overrides['paymentTerms'] ?? null,
             buyerReference: $overrides['buyerReference'] ?? null,
             orderReference: $overrides['orderReference'] ?? null,
             note: $overrides['note'] ?? null,
-            buyerFlaggedBusiness: $overrides['buyerFlaggedBusiness'] ?? false,
             zeroRateCategory: $overrides['zeroRateCategory'] ?? 'Z',
         );
     }

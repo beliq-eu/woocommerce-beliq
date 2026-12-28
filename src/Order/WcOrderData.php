@@ -2,28 +2,34 @@
 
 namespace Beliq\WooCommerce\Order;
 
+use Beliq\Core\Exception\MissingOrderDataException;
+use Beliq\Core\Invoice\Decimal;
+use Beliq\Core\Invoice\RateTax;
 use Beliq\WooCommerce\Config\PluginConfig;
 use WC_Order;
 use WC_Order_Item;
 use WC_Order_Item_Product;
+use WC_Order_Item_Tax;
 use WC_Product;
-use WC_Tax;
 
 /**
  * The OrderData seam implemented over a live WC_Order. It reads billing fields,
- * line collections, and the two configured meta keys (buyer VAT id, buyer
- * reference) through the order CRUD API, so it works the same under HPOS and the
- * legacy posts store. All EN 16931 mapping decisions stay in WooOrderAdapter;
- * this class only exposes what the order holds.
+ * line collections, the order's tax and total, and the two configured meta keys
+ * (buyer VAT id, buyer reference) through the order CRUD API, so it works the
+ * same under HPOS and the legacy posts store. All EN 16931 mapping decisions
+ * stay in WooOrderAdapter; this class only exposes what the order holds.
  *
- * Line net comes from WC_Order_Item::get_total(), which WooCommerce stores net of
- * tax regardless of the store's "prices include tax" setting. The applied VAT
- * rate is read from WC_Tax for the rate id carrying the most tax on the line;
- * when no rate applies (a zero-tax line), it is left null and the adapter derives
- * 0 from the amounts.
+ * Every amount is one WooCommerce holds: a line's net as
+ * WC_Order::get_line_total() rounds it under the store's decimals, the tax and
+ * the total as the order stores them. A line's rate is the one the order's own
+ * tax item records, which stays as it was when the rate is later changed or
+ * deleted in the tax settings.
  */
 final class WcOrderData implements OrderData
 {
+    /** The label of WooCommerce's tax setting, named in a refusal. */
+    private const ROUND_AT_SUBTOTAL_SETTING = 'Rounding: Round tax at subtotal level, instead of rounding per line';
+
     public function __construct(
         private readonly WC_Order $order,
         private readonly PluginConfig $config,
@@ -107,13 +113,6 @@ final class WcOrderData implements OrderData
         return $this->metaOrNull($this->config->buyerReferenceMetaKey);
     }
 
-    public function getCustomerReference(): ?string
-    {
-        $customerId = $this->order->get_customer_id();
-
-        return $customerId > 0 ? 'customer-' . $customerId : null;
-    }
-
     /** @return iterable<WcLineData> */
     public function getProductLines(): iterable
     {
@@ -145,52 +144,133 @@ final class WcOrderData implements OrderData
     }
 
     /**
+     * The tax the order holds per rate, only as it holds it. With "Round tax at
+     * subtotal level" off each tax item holds its rate's tax rounded to the
+     * store's decimals. With it on the tax items hold the tax unrounded, and the
+     * only rounded tax figure is the order's total tax (get_total_tax()). So an
+     * order with one rate sends that total, and an order with more than one rate
+     * whose tax per rate has more decimals than the store's prices is refused:
+     * no figure of the shop states its tax per rate. The order's own figures
+     * decide this, not the setting, which can have changed since the order.
+     */
+    public function getRateTaxes(): array
+    {
+        // Each tax item, and not get_tax_totals(), which keys its entries by rate
+        // code: the code holds the country, the name and the priority, so two
+        // rates named alike share one entry.
+        $byRate = [];
+        foreach ($this->order->get_items('tax') as $tax) {
+            if (!$tax instanceof WC_Order_Item_Tax) {
+                continue;
+            }
+            $rate = $this->ratePercent($tax);
+            $byRate[Decimal::shortest($rate)][] = [$rate, Decimal::sum((float) $tax->get_tax_total(), (float) $tax->get_shipping_tax_total())];
+        }
+
+        if (count($byRate) === 1) {
+            return [new RateTax(array_values($byRate)[0][0][0], (float) $this->order->get_total_tax())];
+        }
+
+        $decimals = wc_get_price_decimals();
+        $rateTaxes = [];
+        foreach ($byRate as $entries) {
+            $amount = Decimal::sum(...array_column($entries, 1));
+            if (Decimal::places($amount) > $decimals) {
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+                throw new MissingOrderDataException(sprintf('Order %s holds its tax at more than one rate unrounded, as WooCommerce does with "%s" on, so no figure of the order states the tax at each rate.', $this->getOrderNumber(), self::ROUND_AT_SUBTOTAL_SETTING));
+            }
+            $rateTaxes[] = new RateTax($entries[0][0], $amount);
+        }
+
+        return $rateTaxes;
+    }
+
+    public function getOrderTotal(): float
+    {
+        return (float) $this->order->get_total();
+    }
+
+    public function getPriceDecimals(): int
+    {
+        return wc_get_price_decimals();
+    }
+
+    /**
      * For the line_item, shipping and fee types, get_items() returns
      * WC_Order_Item_Product, WC_Order_Item_Shipping and WC_Order_Item_Fee unless a
      * plugin remaps the class through woocommerce_get_order_item_classname, and
-     * each of the three defines get_total(), get_total_tax() and get_taxes(). The
-     * WooCommerce stubs type get_items() as returning the base class, which defines
-     * none of them, so PHPStan's method.notFound is ignored at the three calls.
+     * each of the three defines get_taxes(). The WooCommerce stubs type
+     * get_items() as returning the base class, which defines no get_taxes(), so
+     * PHPStan's method.notFound is ignored at the call.
      */
     private function line(WC_Order_Item $item, float $quantity, ?string $sku): WcLineData
     {
         return new WcLineData(
             name: (string) $item->get_name(),
             quantity: $quantity,
-            netTotal: (float) $item->get_total(), // @phpstan-ignore method.notFound
-            taxTotal: (float) $item->get_total_tax(), // @phpstan-ignore method.notFound
-            taxRatePercent: $this->ratePercent($item),
+            netTotal: (float) $this->order->get_line_total($item, false, true),
+            taxRatePercent: $this->lineRate($item),
             sku: $sku,
         );
     }
 
     /**
-     * The VAT rate WooCommerce applied to the line, read from WC_Tax. A line can
-     * carry more than one rate; the one contributing the most tax is the dominant
-     * component, and the line is labelled with it (the net still balances because
-     * it is the true line total). A line with no applicable tax yields null, and
-     * the adapter derives 0 from the amounts.
+     * The rate of the one tax rate id the line carries tax under, from the
+     * order's tax item for that id. A line with no tax carries rate 0. A line
+     * taxed at more than one rate cannot be stated as one invoice line, and a
+     * rate id with no tax item on the order names no rate, so both are refused.
      */
-    private function ratePercent(WC_Order_Item $item): ?float
+    private function lineRate(WC_Order_Item $item): float
     {
         $taxes = $item->get_taxes(); // @phpstan-ignore method.notFound (see line())
         $totals = is_array($taxes['total'] ?? null) ? $taxes['total'] : [];
 
-        $byAmount = [];
+        $rateIds = [];
         foreach ($totals as $rateId => $amount) {
-            $value = (float) $amount;
-            if ($value !== 0.0) {
-                $byAmount[(int) $rateId] = abs($value);
+            if ((float) $amount !== 0.0) {
+                $rateIds[] = (int) $rateId;
             }
         }
-        if ($byAmount === [] || !class_exists(WC_Tax::class)) {
-            return null;
+        if ($rateIds === []) {
+            return 0.0;
         }
 
-        arsort($byAmount);
-        $dominantRateId = (int) array_key_first($byAmount);
+        $label = sprintf('Order %s, line "%s"', $this->getOrderNumber(), (string) $item->get_name());
+        if (count($rateIds) > 1) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+            throw new MissingOrderDataException($label . ' carries tax at more than one rate; an invoice line has one.');
+        }
 
-        return WC_Tax::get_rate_percent_value($dominantRateId);
+        return $this->taxItemRate($rateIds[0])
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+            ?? throw new MissingOrderDataException(sprintf('%s carries tax under rate id %d, for which the order has no tax item.', $label, $rateIds[0]));
+    }
+
+    private function taxItemRate(int $rateId): ?float
+    {
+        foreach ($this->order->get_items('tax') as $tax) {
+            if ($tax instanceof WC_Order_Item_Tax && (int) $tax->get_rate_id() === $rateId) {
+                return $this->ratePercent($tax);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A tax item made before WooCommerce 3.7 records no rate percent, and names
+     * no rate: WC_Order_Item_Tax's $extra_data defaults rate_percent to null,
+     * which its stubs type as float.
+     */
+    private function ratePercent(WC_Order_Item_Tax $tax): float
+    {
+        $percent = $tax->get_rate_percent();
+        if ($percent === null) { // @phpstan-ignore identical.alwaysFalse (see the docblock)
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- the order shows the message through wp_kses_post() in its note and esc_html() in the beliq box, and it is logged.
+            throw new MissingOrderDataException(sprintf('Order %s has a tax item for rate id %d that records no rate.', $this->getOrderNumber(), (int) $tax->get_rate_id()));
+        }
+
+        return (float) $percent;
     }
 
     private function metaOrNull(string $metaKey): ?string

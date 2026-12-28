@@ -169,10 +169,12 @@ class InvoiceIntegration extends WC_Integration
                 'type' => 'select',
                 'description' => __('Applies to the ZUGFeRD / Factur-X family. XRechnung and Peppol BIS pin their own profile.', 'beliq-e-invoicing'),
                 'default' => 'en16931',
+                // The API also takes Extended. Its rules need a due date (BT-9) or payment
+                // terms (BT-20) when an amount is due (BR-CO-25), and the plugin sends
+                // neither, so it is not offered; WooOrderAdapter refuses a stored value.
                 'options' => [
                     'en16931' => __('EN 16931 (comfort)', 'beliq-e-invoicing'),
                     'basicwl' => __('Basic WL', 'beliq-e-invoicing'),
-                    'extended' => __('Extended', 'beliq-e-invoicing'),
                 ],
             ],
             'output' => [
@@ -226,7 +228,7 @@ class InvoiceIntegration extends WC_Integration
             'buyerReferenceMetaKey' => [
                 'title' => __('Buyer reference meta key', 'beliq-e-invoicing'),
                 'type' => 'text',
-                'description' => __('The buyer reference (BT-10). Falls back to a customer reference, then the order number, when empty.', 'beliq-e-invoicing'),
+                'description' => __('The buyer reference (BT-10), such as a Leitweg-ID, as the buyer gave it. XRechnung and Peppol BIS need one: an order without it gets no invoice.', 'beliq-e-invoicing'),
                 'default' => '',
             ],
         ];

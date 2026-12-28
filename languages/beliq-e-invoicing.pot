@@ -76,9 +76,6 @@ msgstr ""
 msgid "EN 16931 (comfort)"
 msgstr ""
 
-msgid "Extended"
-msgstr ""
-
 msgid "Factur-X (hybrid PDF)"
 msgstr ""
 
@@ -208,11 +205,11 @@ msgstr ""
 msgid "The account the buyer pays into. Leave the payment fields empty to omit payment details."
 msgstr ""
 
-#. translators: %s: the beliq error code or the connection failure
+#. translators: %s: the beliq error with the API's message, the connection failure, or what the order lacks
 msgid "The automatic e-invoice failed: %s"
 msgstr ""
 
-msgid "The buyer reference (BT-10). Falls back to a customer reference, then the order number, when empty."
+msgid "The buyer reference (BT-10), such as a Leitweg-ID, as the buyer gave it. XRechnung and Peppol BIS need one: an order without it gets no invoice."
 msgstr ""
 
 msgid "The tax treatment for zero-rated lines is your call. Reverse charge and intra-community supply are not auto-detected."
@@ -256,11 +253,11 @@ msgstr ""
 msgid "beliq e-invoice %1$s replaces invoice %2$s. The plugin does not cancel %2$s."
 msgstr ""
 
-#. translators: 1: the beliq error code or the connection failure, 2: date and time of the next attempt
+#. translators: 1: the beliq error with the API's message, the connection failure, or what the order lacks, 2: date and time of the next attempt
 msgid "beliq e-invoice failed: %1$s. Next automatic attempt at %2$s."
 msgstr ""
 
-#. translators: %s: the beliq error code or the connection failure
+#. translators: %s: the beliq error with the API's message, the connection failure, or what the order lacks
 msgid "beliq e-invoice failed: %s. No further automatic attempt; use \"Generate now\" in the beliq box."
 msgstr ""
 

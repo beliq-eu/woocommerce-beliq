@@ -48,13 +48,17 @@ final class InvoiceGenerator
             return null;
         }
 
-        $source = (new WooOrderAdapter())->toSourceOrder(new WcOrderData($order, $config), $config);
+        $data = new WcOrderData($order, $config);
+        $adapter = new WooOrderAdapter();
 
         // Skipping a non-business order under the business-only scope is a
-        // deliberate no-op, not an error.
-        if (!$config->allowsOrder($source)) {
+        // deliberate no-op, not an error, and it is decided before any value
+        // only the invoice would need is read.
+        if (!$config->allowsBuyer($adapter->buyerIsBusiness($data))) {
             return null;
         }
+
+        $source = $adapter->toSourceOrder($data, $config);
 
         $issue = (new InvoiceNumbering())->issue($source->number, $history, ($this->today)());
         $body = $issue->applyTo((new InvoiceMapper())->toGenerateBody(
